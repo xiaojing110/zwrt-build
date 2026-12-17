@@ -1,22 +1,27 @@
 # ZWRT / MT798x 固件自动编译仓库
 
-本仓库通过 GitHub Actions 自动编译两套固件，并把产物发布到本仓库的 Releases。仓库只保存配置文件、编译流水线和说明文档，源码由流水线在每次构建时从上游拉取。
+本仓库通过 GitHub Actions 自动编译固件并把产物发布到本仓库的 Releases。仓库只保存配置文件、编译流水线和说明文档，源码由流水线在每次构建时从上游拉取。
 
 | 设备 | 编译源码 | 配置文件 | 工作流 | Release 标签 |
 | --- | --- | --- | --- | --- |
 | **ZTE ZXSLC SR1010 Max**（`zte_zxslc-sr1010-max`） | `fxfall/ZWRT`，`next` 分支 | `configs/my.config` | `build-zwrt.yml` / **Build ZWRT Firmware** | `zwrt-YYYYMMDD-<sha>` |
 | **CMCC RAX3000M**（`cmcc_rax3000m`，eMMC / NAND，DDR4） | `chasey-dev/immortalwrt-mt798x-rebase`，`25.12` 分支 | `configs/mt798x-rax3000m.config` | `build-mt798x.yml` / **Build MT798x Firmware (RAX3000M)** | `mt798x-25.12-YYYYMMDD-<sha>` |
+| **SR1010 双槽 → Max 中转包** | 同 ZWRT | `configs/sr1010-max-migration.config`（极简，无插件） | `build-sr1010-migration.yml` / **Build SR1010 Transition Package** | `sr1010-transit` |
+
+第三方软件源只用一个：`custom_pkgs` = [xiaojing110/package](https://github.com/xiaojing110/package)，它完整收录 PassWall 生态且版本较新（`luci-app-passwall` 26.12.13、`sing-box` 1.15.0-beta.1、`xray-core` 26.11.9 等）。`custom_pkgs` 没有的通用包（`haproxy`、`shadow-tls`、`unzip`、`lua`、`lyaml`）仍由 ZWRT 自带 feed 提供。
 
 ## 目录结构
 
 ```text
 .
 ├── configs/
-│   ├── my.config                      # ZTE ZXSLC SR1010 Max（ZWRT）
+│   ├── my.config                      # ZTE ZXSLC SR1010 Max（ZWRT，含 PassWall）
+│   ├── sr1010-max-migration.config    # 双槽 → Max 中转包专用（极简，仅 initramfs）
 │   └── mt798x-rax3000m.config         # CMCC RAX3000M（Y:\.config 的原样副本）
 ├── .github/workflows/
 │   ├── build-zwrt.yml                 # ZWRT 编译与发布
-│   └── build-mt798x.yml               # ImmortalWrt MT798x 编译与发布
+│   ├── build-mt798x.yml               # ImmortalWrt MT798x 编译与发布
+│   └── build-sr1010-migration.yml     # 双槽 → Max 的 initramfs-factory.bin 中转包
 └── docs/
     ├── flash-sr1010-max.md            # SR1010 Max 刷机/升级教程
     └── flash-rax3000m.md              # RAX3000M 刷机/恢复教程
@@ -51,6 +56,14 @@
 
 MT798x 工作流固定使用 `configs/mt798x-rax3000m.config`，没有配置文件输入项，避免误用其他机型的配置。
 
+**SR1010 双槽 → Max 中转包**
+
+| 输入项 | 建议值 | 说明 |
+| --- | --- | --- |
+| `enable_ccache` | `true` | 复用主构建缓存 |
+
+该工作流只产出一件事：把 Max 的极简 `initramfs.itb` 用 `sr1010-mkfw.py --dummy-rootfs` 打成原厂格式的 `initramfs-factory.bin`（`H_FS_SIZE=4096`）。它**不是**正式固件，只在“双槽 → Max”迁移时用于把设备引导到 Max 设备树，详见 [SR1010 Max 教程第 3 节](docs/flash-sr1010-max.md)。
+
 ### 3. 下载固件
 
 编译完成后进入仓库 **Releases**，下载对应标签下的产物。常规刷机请使用 `squashfs-sysupgrade` 镜像，`initramfs` / `recovery` 镜像用于首次引导或恢复，不要混用：
@@ -67,7 +80,9 @@ MT798x 工作流固定使用 `configs/mt798x-rax3000m.config`，没有配置文�
 
 ### 4. 修改配置
 
-- **ZWRT**：直接编辑 `configs/my.config`。按需增加 `CONFIG_PACKAGE_<包名>=y`；启用编译缓存时 `CONFIG_DEVEL=y` 和 `CONFIG_CCACHE=y` 必须同时存在。PassWall 及其依赖由 `build-zwrt.yml` 在编译时自动注入第三方 feed（ZWRT 自带 feeds 缺少 `shadowsocksr-libev`，必须靠注入的 `passwall_packages` 提供）。
+- **ZWRT**：直接编辑 `configs/my.config`。按需增加 `CONFIG_PACKAGE_<包名>=y`；启用编译缓存时 `CONFIG_DEVEL=y` 和 `CONFIG_CCACHE=y` 必须同时存在。PassWall 及其依赖由 `build-zwrt.yml` 在编译时注入 `custom_pkgs` feed（ZWRT 自带 feed 缺少 `shadowsocksr-libev`，靠它提供）。`configs/my.config` 里的 PassWall 选项符号按新版写法（`INCLUDE_Geoview`）；旧版符号是 `INCLUDE_V2ray_Geoview`。
+- **Go 工具链**：`custom_pkgs` 里的 `xray-core` 26.11.9 与 `sing-box` 1.15 的 `go.mod` 要求 Go ≥ 1.27，而 ZWRT 默认是 1.26 且 `GOTOOLCHAIN=local`。工作流的 **Patch Go packages to use Go 1.27** 步骤会把 `feeds/` 下所有 `PKG_BUILD_DEPENDS:=golang/host` 改成 `golang1.27/host`（feed 里自带 `golang1.27` = 1.27.4）。新增 Go 包时无需再改工作流。
+- 注：`custom_pkgs` 的 `sing-box` 当前是 `1.15.0-beta.1`（beta）。若想用稳定版，把该 feed 换成官方 `passwall_packages` 即可，其它配置不用动。
 - **不要开启 `INCLUDE_Shadowsocks_Rust_Client`**：`shadowsocks-rust` 会拉起 `rust/host` 工具链，编译体积和耗时极大，在 GitHub Actions 上很容易因磁盘或超时失败。需要 SS 系节点时用 `INCLUDE_ShadowsocksR_Libev_Client`（纯 C，开销小）。
 - **MT798x**：`configs/mt798x-rax3000m.config` 是本地 `Y:\.config` 的原样副本（SHA256：`f9657f6e3da792898cdb395ea0864082f5e94a42314cac3ba6043e0ee7649f50`）。GitHub Actions 无法访问本机 Y 盘，因此要更新配置时，请把新的 `Y:\.config` 复制覆盖到 `configs/mt798x-rax3000m.config` 并提交。该配置中的 PassWall 由 ImmortalWrt 25.12 的 `luci` feed 提供，工作流不会额外注入 PassWall feed。
 - 不要把宽带账号、订阅地址、Wi-Fi 密码、私钥等敏感信息提交到仓库。

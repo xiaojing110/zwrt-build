@@ -84,33 +84,47 @@ jobs:
             zwrt-ccache-${{ hashFiles('configs/**') }}-
             zwrt-ccache-
 
-      - name: Add PassWall feeds
+      - name: Add custom package feed
         working-directory: zwrt
         run: |
-          # 按 PassWall 官方说明把 feed 插到 feeds.conf.default 顶部，
-          # 让 PassWall 的 xray-core / sing-box 等软件包优先于官方 packages feed。
+          # 只用一个第三方 feed：custom_pkgs。它已经完整收录了 PassWall 生态
+          # （luci-app-passwall、xray-core、sing-box、chinadns-ng、sing-box、
+          #   shadowsocksr-libev、simple-obfs、hysteria、naiveproxy、smartdns、
+          #   v2ray-geodata、xray-plugin…），版本比官方 feed 新，
+          # 所以不再叠加 passwall_packages / passwall_luci，避免同名包互相覆盖。
+          #
+          # feeds.conf 里同名包以“先出现的 feed”为准（scripts/feeds 的
+          # lookup_src 按顺序查找），因此把它插到最顶部。
+          # 它没有收录的通用包（haproxy / shadow-tls / unzip / lua / lyaml 等）
+          # 仍由 ZWRT 自带的 packages、luci feed 提供。
           {
-            echo 'src-git passwall_packages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git;main'
-            echo 'src-git passwall_luci https://github.com/Openwrt-Passwall/openwrt-passwall.git;main'
+            echo 'src-git custom_pkgs https://github.com/xiaojing110/package.git;main'
             cat feeds.conf.default
           } > feeds.conf.passwall
           mv feeds.conf.passwall feeds.conf.default
-          grep -n 'passwall' feeds.conf.default
+          grep -n 'custom_pkgs' feeds.conf.default
 
       - name: Update & install feeds
         working-directory: zwrt
         run: |
           ./scripts/feeds update -a
           ./scripts/feeds install -a
-          # ZWRT 自带 feeds 缺少 shadowsocksr-libev，PassWall 默认会选它，
-          # 因此必须确认 passwall_packages 真的装上了，否则后面会报依赖缺失。
-          for pkg in luci-app-passwall shadowsocksr-libev xray-core sing-box chinadns-ng lyaml; do
+          # PassWall 的默认依赖里有几个 ZWRT feeds 不提供的包（尤其
+          # shadowsocksr-libev），全部依赖 custom_pkgs，这里逐个确认。
+          for pkg in luci-app-passwall shadowsocksr-libev xray-core sing-box \
+                     chinadns-ng lyaml geoview simple-obfs haproxy; do
             if ls -d package/feeds/*/"$pkg" >/dev/null 2>&1; then
-              echo "OK   $pkg"
+              echo "OK   $pkg -> $(ls -d package/feeds/*/"$pkg" | tr '\n' ' ')"
             else
               echo "::warning::$pkg not found in installed feeds"
             fi
           done
+          # 确认 custom_pkgs 里的最新 passwall 真的生效（而不是被 ZWRT 自带的旧版覆盖）
+          if ls -d package/feeds/custom_pkgs/luci-app-passwall >/dev/null 2>&1; then
+            grep -m1 '^PKG_VERSION:=' package/feeds/custom_pkgs/luci-app-passwall/Makefile || true
+          else
+            echo "::warning::custom_pkgs/luci-app-passwall not installed"
+          fi
 
       - name: Apply .config
         env:
@@ -133,18 +147,14 @@ jobs:
           grep -q '^CONFIG_PACKAGE_luci-app-passwall=y$' .config
           echo "Confirmed: zte_zxslc-sr1010-max + luci-app-passwall"
 
-      # ZWRT 的 packages feed 默认 Go 是 1.26.x（GOTOOLCHAIN=local），
-      # 而 PassWall 的 xray-core 26.11.9 的 go.mod 要求 go >= 1.27，
-      # 直接用 golang/host 会报 "requires go >= 1.27" 并中断编译。
-      # feeds 里同时提供了 golang1.27，这里把 xray-core 的 host 依赖改成它。
-      - name: Patch xray-core to use Go 1.27
+      # ZWRT 的 packages feed 默认 Go 是 1.26.x 且 GOTOOLCHAIN=local，
+      # 而新版 xray-core（26.11.9）与 sing-box 1.15 的 go.mod 已经要求
+      # go >= 1.27，直接用 golang/host 会报 "requires go >= 1.27" 中断编译。
+      # feeds 里同时提供了 golang1.27（1.27.4），这里把所有声明
+      # `PKG_BUILD_DEPENDS:=golang/host` 的包统一切到它。
+      - name: Patch Go packages to use Go 1.27
         working-directory: zwrt
         run: |
-          f=feeds/passwall_packages/xray-core/Makefile
-          if [ ! -f "$f" ]; then
-            echo "::warning::$f not found, skipping Go toolchain patch"
-            exit 0
-          fi
           # golang1.27 是 host-only 包，正常由 feeds install 安装；缺失时补一个软链接兜底
           if [ ! -d package/feeds/packages/golang1.27 ]; then
             if [ -d feeds/packages/lang/golang/golang1.27 ]; then
@@ -152,18 +162,21 @@ jobs:
               ln -sfn ../../../feeds/packages/lang/golang/golang1.27 package/feeds/packages/golang1.27
               echo "linked golang1.27 into package/feeds/packages"
             else
-              echo "::warning::golang1.27 not present in feeds; xray-core may fail with 'requires go >= 1.27'"
+              echo "::warning::golang1.27 not present in feeds; Go packages may fail with 'requires go >= 1.27'"
             fi
           fi
-          if grep -qx 'PKG_BUILD_DEPENDS:=golang/host' "$f"; then
-            sed -i 's|^PKG_BUILD_DEPENDS:=golang/host$|PKG_BUILD_DEPENDS:=golang1.27/host|' "$f"
-            echo "patched: golang/host -> golang1.27/host"
-          elif grep -qx 'PKG_BUILD_DEPENDS:=golang1.27/host' "$f"; then
-            echo "already patched"
-          else
-            echo "::warning::unexpected PKG_BUILD_DEPENDS in $f"
+
+          patched=0
+          while IFS= read -r f; do
+            sed -i -E 's|^PKG_BUILD_DEPENDS:[[:space:]]*=[[:space:]]*golang/host[[:space:]]*$|PKG_BUILD_DEPENDS:=golang1.27/host|' "$f"
+            echo "patched $f"
+            patched=$((patched + 1))
+          done < <(grep -rlE --include=Makefile '^PKG_BUILD_DEPENDS:[[:space:]]*=[[:space:]]*golang/host[[:space:]]*$' feeds/ 2>/dev/null)
+          echo "total patched: ${patched}"
+          if [ "${patched}" -eq 0 ]; then
+            echo "::warning::no 'PKG_BUILD_DEPENDS:=golang/host' found under feeds/"
           fi
-          grep -n 'PKG_BUILD_DEPENDS' "$f"
+          grep -rn 'PKG_BUILD_DEPENDS' feeds/custom_pkgs/xray-core/Makefile feeds/custom_pkgs/sing-box/Makefile 2>/dev/null || true
 
       - name: Download sources
         working-directory: zwrt

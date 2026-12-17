@@ -1,0 +1,211 @@
+name: Build SR1010 Transition Package (dual-slot -> Max)
+
+on:
+  workflow_dispatch:
+    inputs:
+      enable_ccache:
+        description: "启用 ccache + dl 缓存加速（会复用主构建的缓存）"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+env:
+  # 与主构建共用同一套缓存前缀，便于 restore-keys 命中
+  CCACHE_COMPILERCHECK: content
+  CCACHE_SLOPPINESS: file_macro,locale,time_macros
+  CCACHE_MAXSIZE: 2G
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+
+    steps:
+      - name: Checkout config repo
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/share/swift /opt/ghc /opt/hostedtoolcache \
+            /usr/local/lib/android /usr/local/share/boost /usr/local/graalvm /usr/local/.ghcup \
+            /usr/local/share/powershell /usr/local/lib/node_modules
+          sudo swapoff -a || true
+          sudo rm -f /swapfile /mnt/swapfile || true
+          sudo docker image prune -af || true
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler file flex gawk gettext \
+            gcc-multilib g++-multilib git gperf haveged help2man intltool \
+            lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev \
+            libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev \
+            libssl-dev libtool libyaml-dev lld llvm ninja-build p7zip p7zip-full patch \
+            pkgconf python3 python3-pip python3-ply python3-docutils python3-pyelftools \
+            qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo time \
+            uglifyjs upx-ucl unzip wget xmlto xsltproc xxd zlib1g-dev zstd
+
+      - name: Clone fxfall/ZWRT (next)
+        id: zwrt
+        run: |
+          git clone --depth=1 -b next https://github.com/fxfall/ZWRT.git zwrt
+          SHA=$(git -C zwrt rev-parse --short HEAD)
+          DATE=$(TZ='Asia/Shanghai' date +'%Y%m%d')
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "date=${DATE}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore ccache & dl cache
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.enable_ccache }}
+        uses: actions/cache@v4
+        with:
+          path: |
+            zwrt/.ccache
+            zwrt/dl
+          key: zwrt-transit-${{ github.run_id }}
+          restore-keys: |
+            zwrt-transit-
+            zwrt-ccache-
+
+      - name: Update & install feeds
+        working-directory: zwrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Apply minimal migration config
+        working-directory: zwrt
+        env:
+          ENABLE_CCACHE: ${{ github.event_name != 'workflow_dispatch' || inputs.enable_ccache }}
+        run: |
+          cp "$GITHUB_WORKSPACE/configs/sr1010-max-migration.config" .config
+          if [ "${ENABLE_CCACHE}" = "true" ]; then
+            printf '\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> .config
+          fi
+          make defconfig
+          grep -q '^CONFIG_TARGET_zte_zx279133_DEVICE_zte_zxslc-sr1010-max=y$' .config
+          grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
+          echo "Confirmed: zte_zxslc-sr1010-max + initramfs"
+
+      - name: Download sources
+        working-directory: zwrt
+        run: |
+          make download -j"$(nproc)"
+          find dl -size -1024c -exec rm -f {} \;
+
+      - name: Build initramfs
+        working-directory: zwrt
+        env:
+          ENABLE_CCACHE: ${{ github.event_name != 'workflow_dispatch' || inputs.enable_ccache }}
+        run: |
+          set -o pipefail
+          if [ "${ENABLE_CCACHE}" = "true" ]; then
+            CCACHE_DIR="$PWD/.ccache" ccache -z || true
+          fi
+          make -j"$(nproc)" 2>&1 | tee /tmp/build-parallel.log \
+            || make -j1 V=s 2>&1 | tee /tmp/build-single.log
+          if [ "${ENABLE_CCACHE}" = "true" ]; then
+            CCACHE_DIR="$PWD/.ccache" ccache -s || true
+          fi
+
+      # 还原上游 79f58daf 之前被移除的 “中转包”：
+      # sr1010-mkfw.py --dummy-rootfs 会把 initramfs.itb 打成原厂格式包，
+      # 并附加 4 KiB "hsqs" 桩，使 H_FS_SIZE=4096 而不是 0，
+      # 从而能被双槽的 zte-fwslot check/flash 接受（kernel-only 包会被拒绝）。
+      - name: Pack transition package (initramfs-factory.bin)
+        working-directory: zwrt
+        run: |
+          set -euo pipefail
+          outdir="$GITHUB_WORKSPACE/out"
+          mkdir -p "$outdir"
+
+          itb=$(ls bin/targets/zte/zx279133/*-sr1010-max-initramfs.itb 2>/dev/null | head -n1 || true)
+          if [ -z "$itb" ]; then
+            itb=$(ls bin/targets/zte/zx279133/*-initramfs.itb 2>/dev/null | head -n1 || true)
+          fi
+          if [ -z "$itb" ]; then
+            echo "::error::no initramfs.itb produced; check CONFIG_TARGET_ROOTFS_INITRAMFS"
+            ls -l bin/targets/zte/zx279133/ || true
+            exit 1
+          fi
+          echo "initramfs: $itb ($(stat -c%s "$itb") bytes)"
+
+          # 槽位上限：41 MiB - (1 + 8) 个 128 KiB 擦除块 = 39.94 MiB
+          # body = 0x180000(U-Boot) + 内核区(≈itb 的 AES 密文, 向上取整到擦除块) + 4096(桩)
+          python3 - "$itb" <<'PY'
+          import os, sys
+          slot, block, uboot, stub = 0x2900000, 0x20000, 0x180000, 4096
+          limit = slot - 9 * block
+          size = os.path.getsize(sys.argv[1])
+          body = uboot + ((size + block - 1) // block) * block + stub
+          print(f"slot={slot:#x} limit={limit:#x} itb={size:#x} est_body={body:#x}")
+          if body > limit:
+              print("::error::initramfs 太大，装不进 41 MiB 双槽位；请精简 configs/sr1010-max-migration.config")
+              sys.exit(1)
+          print(f"ok: 余量 {limit - body:#x} 字节")
+          PY
+
+          openssl_bin=$(command -v openssl)
+          python3 target/linux/zte/mkfw/sr1010-mkfw.py \
+            --dummy-rootfs \
+            "$itb" "$outdir/initramfs-factory.bin" \
+            --openssl "$openssl_bin" \
+            --header package/firmware/zte/flies/sr1010-header.bin \
+            --uboot package/firmware/zte/flies/sr1010-uboot.bin \
+            -v "ZWRT ${{ steps.zwrt.outputs.date }}" -p "ZXSLC SR1010"
+
+          # 自校验：外层魔数 / H_FS_SIZE / H_FW_SIZE / H_CRC / H_CRC2
+          python3 - "$outdir/initramfs-factory.bin" <<'PY'
+          import struct, sys, zlib
+          data = open(sys.argv[1], 'rb').read()
+          body_ofs, hdr_len = 0x214, 0x200
+          hdr = data[0x14:0x14 + hdr_len]
+          rd = lambda o: struct.unpack_from('<I', hdr, o)[0]
+          magic = data[:16].hex()
+          print(f"magic={magic} total={len(data)}")
+          print(f"H_FW_SIZE={rd(0x30):#x} H_FS_SIZE={rd(0x40):#x} H_CRC={rd(0xA4):#x} H_CRC2={rd(0x1FC):#x}")
+          assert magic == '999999994444444455555555aaaaaaaa', 'bad outer magic'
+          assert rd(0x40) == 4096, 'H_FS_SIZE must be 4096 (dummy rootfs) -> dual-slot package'
+          assert rd(0x30) == len(data) - body_ofs, 'H_FW_SIZE mismatch'
+          assert rd(0xA4) == zlib.crc32(hdr[:0xA4]), 'H_CRC mismatch'
+          assert rd(0x1FC) == zlib.crc32(hdr[:0x1FC]), 'H_CRC2 mismatch'
+          print('ok: vendor-format dual-slot package (passes zte-fwslot check on device)')
+          PY
+
+          ls -l "$outdir"
+
+      - name: Upload transition package
+        uses: actions/upload-artifact@v4
+        with:
+          name: sr1010-transit-package
+          path: out/initramfs-factory.bin
+          retention-days: 30
+
+      - name: Publish transition package
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: sr1010-transit
+          name: "SR1010 双槽 → Max 中转包"
+          body: |
+            - Source: `fxfall/ZWRT@next` (`${{ steps.zwrt.outputs.sha }}`)
+            - Config: `configs/sr1010-max-migration.config`（极简，仅 initramfs）
+            - 用途：**SR1010 双槽版 → SR1010 Max** 的过渡镜像
+            - 用法见仓库 `docs/flash-sr1010-max.md` 第 3 节
+
+            > 该包只把设备启动到 RAM（initramfs，设备树是 Max），**不写分区布局**；
+            > 进入后仍需 `sysupgrade -n` 刷入 Max 正式包才完成切换。
+            > 切换是单向的：回退只能靠事先备份的 MTD 分区。
+          files: out/initramfs-factory.bin
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sr1010-transit-logs
+          path: /tmp/build-*.log
+          retention-days: 7
+          if-no-files-found: warn

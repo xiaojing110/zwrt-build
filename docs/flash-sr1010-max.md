@@ -64,6 +64,46 @@ SR1010 Max 会把原厂双槽的 `firmware-slot1 + firmware-slot2 + Plugin` 共 
 
 迁移完成后，`platform.sh` 会拒绝直接刷回双槽布局或原厂升级包。要回到双槽布局只能恢复事先备份的 MTD 分区。
 
+**不能在双槽系统里直接 `sysupgrade` Max 包**：双槽板型（`zte,zx279133-sr1010`）的 `platform_do_upgrade` 调用的是 `zte-fwslot flash`，只接受原厂格式的双槽包（`99999999…` 魔数 + 512 B 头），而 Max 的 `squashfs-sysupgrade.bin` 是 `sysupgrade-tar`，会在校验阶段被拒绝。同理，Max 系统也会永久拒绝双槽包。
+
+布局本身写在设备树里（`zx279133-sr1010-max.dts` 删掉 `firmware-slot1/slot2/Plugin`，换成 `kernel` + `ubi`），所以切换的前提是**让设备先跑起 Max 的设备树**。
+
+### 方式一：用“中转包” `initramfs-factory.bin`（推荐，免 TTL）
+
+上游在 `79f58daf`（2026-12-02）之前，Max 设备定义里带 `ARTIFACTS := initramfs-factory.bin`，构建宏 `Build/sr1010-initramfs-factory` 用 `sr1010-mkfw.py --dummy-rootfs` 把 Max 的 `initramfs.itb` 打成**原厂格式包**：附加 4 KiB 的 `hsqs` 桩后 `H_FS_SIZE=4096 ≠ 0`，于是它是“合法双槽包”，能被双槽的 `zte-fwslot check/flash` 接受。该产物后来因为“带插件后 initramfs 超过 41 MiB 槽位上限”被移除。
+
+本仓库用 `.github/workflows/build-sr1010-migration.yml` + `configs/sr1010-max-migration.config`（极简、不带插件）把它重新生成出来。运行该工作流后从 Release `sr1010-transit` 或 artifact 下载 `initramfs-factory.bin`，在**双槽 ZWRT** 上执行：
+
+```bash
+scp initramfs-factory.bin root@192.168.1.1:/tmp/
+ssh root@192.168.1.1
+sysupgrade -v /tmp/initramfs-factory.bin     # 写入另一个槽，当前槽/原厂槽不受影响
+```
+
+重启后会从新槽启动到 **Max 设备树的内存系统**（只跑在 RAM，不写布局）。先确认：
+
+```bash
+cat /proc/mtd      # 必须出现 kernel 和 ubi 两个分区
+```
+
+再用 Max 正式包完成切换：
+
+```bash
+sysupgrade -n /tmp/immortalwrt-zte-zx279133-zte_zxslc-sr1010-max-squashfs-sysupgrade.bin
+```
+
+由 `zte-fwslot flash-single` 写 `kernel` 槽、`nand_do_upgrade` 建 `ubi0:rootfs` + `ubi0:rootfs_data`。
+
+### 方式二：TTL + TFTP 引导 Max initramfs
+
+1. **完整备份**（见下）。
+2. 用 TTL + TFTP 引导 Max 的 `immortalwrt-zte-zx279133-zte_zxslc-sr1010-max-initramfs.itb`（内存运行，不写 flash）。
+3. 进入 initramfs 后确认 `cat /proc/mtd` 出现 `kernel` 和 `ubi`；如果仍然只有 `firmware-slot1/2`、`Plugin`，说明没进 Max 设备树，**不要继续**。
+4. 执行 `sysupgrade -n /tmp/immortalwrt-zte-zx279133-zte_zxslc-sr1010-max-squashfs-sysupgrade.bin`。
+5. 重启验证；此后只能用 Max 包升级。
+
+> 原厂 zxboot 的 TFTP 引导命令上游尚未实机验证（见第 4 节），方式二第 2 步可能需要先 `help` / `bdinfo` 确认可用命令。没有 TTL 或编程器兜底时优先用方式一。
+
 迁移前必须在**双槽 ZWRT** 环境下完成完整备份，包括原厂只读分区和双槽 MTD 分区。可先在 SSH 中确认分区表：
 
 ```bash
