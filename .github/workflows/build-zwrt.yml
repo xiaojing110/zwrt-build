@@ -133,6 +133,38 @@ jobs:
           grep -q '^CONFIG_PACKAGE_luci-app-passwall=y$' .config
           echo "Confirmed: zte_zxslc-sr1010-max + luci-app-passwall"
 
+      # ZWRT 的 packages feed 默认 Go 是 1.26.x（GOTOOLCHAIN=local），
+      # 而 PassWall 的 xray-core 26.11.9 的 go.mod 要求 go >= 1.27，
+      # 直接用 golang/host 会报 "requires go >= 1.27" 并中断编译。
+      # feeds 里同时提供了 golang1.27，这里把 xray-core 的 host 依赖改成它。
+      - name: Patch xray-core to use Go 1.27
+        working-directory: zwrt
+        run: |
+          f=feeds/passwall_packages/xray-core/Makefile
+          if [ ! -f "$f" ]; then
+            echo "::warning::$f not found, skipping Go toolchain patch"
+            exit 0
+          fi
+          # golang1.27 是 host-only 包，正常由 feeds install 安装；缺失时补一个软链接兜底
+          if [ ! -d package/feeds/packages/golang1.27 ]; then
+            if [ -d feeds/packages/lang/golang/golang1.27 ]; then
+              mkdir -p package/feeds/packages
+              ln -sfn ../../../feeds/packages/lang/golang/golang1.27 package/feeds/packages/golang1.27
+              echo "linked golang1.27 into package/feeds/packages"
+            else
+              echo "::warning::golang1.27 not present in feeds; xray-core may fail with 'requires go >= 1.27'"
+            fi
+          fi
+          if grep -qx 'PKG_BUILD_DEPENDS:=golang/host' "$f"; then
+            sed -i 's|^PKG_BUILD_DEPENDS:=golang/host$|PKG_BUILD_DEPENDS:=golang1.27/host|' "$f"
+            echo "patched: golang/host -> golang1.27/host"
+          elif grep -qx 'PKG_BUILD_DEPENDS:=golang1.27/host' "$f"; then
+            echo "already patched"
+          else
+            echo "::warning::unexpected PKG_BUILD_DEPENDS in $f"
+          fi
+          grep -n 'PKG_BUILD_DEPENDS' "$f"
+
       - name: Download sources
         working-directory: zwrt
         run: |

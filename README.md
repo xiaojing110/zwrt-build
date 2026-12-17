@@ -108,6 +108,7 @@ MT798x 工作流固定使用 `configs/mt798x-rax3000m.config`，没有配置文�
 
 - **工作流无法创建 Release**：检查 **Settings → Actions → General → Workflow permissions** 是否为 **Read and write permissions**。
 - **编译失败**：失败时工作流会打印 `::error::` 注解，指出出错阶段和关键错误行，并上传 `zwrt-build-logs` / `mt798x-build-logs` 日志附件（保留 7 天）。下载该 artifact 后搜索 `Error 2`、`No space left`、`missing dependencies` 即可定位。上游源码、feed 或软件包更新都可能导致短暂不兼容。
+- **`xray-core ... requires go >= 1.27`**：ZWRT 的 packages feed 默认 Go 是 1.26.x 且 `GOTOOLCHAIN=local`，而 PassWall 的 `xray-core 26.11.9` 的 `go.mod` 要求 Go ≥ 1.27，会直接中断编译。工作流里的 **Patch xray-core to use Go 1.27** 步骤会把 `feeds/passwall_packages/xray-core/Makefile` 的 `PKG_BUILD_DEPENDS:=golang/host` 改成 `golang1.27/host`（feeds 里已经带了 `golang1.27`，会顺带构建对应 host 工具链）。如果该步报告 `not found` 或 `unexpected PKG_BUILD_DEPENDS`，说明上游 Makefile 结构变了；临时规避办法是在 `configs/my.config` 里把 `CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Xray` 关掉，只用 Sing-Box 作为代理核心。
 - **MT798x 构建特别慢或失败**：`configs/mt798x-rax3000m.config` 里启用了 `CONFIG_PACKAGE_shadowsocks-rust-ssserver=y`，它同样会构建 `rust/host`。如果不需要 SS 服务端，建议改成 `# CONFIG_PACKAGE_shadowsocks-rust-ssserver is not set` 后再编译。
 - **连续两次编译很慢**：确认 `enable_ccache=true`，并尽量保持 `configs/` 不变以复用缓存。
 - **Release 中找不到 PassWall**：ZWRT 构建检查 `CONFIG_PACKAGE_luci-app-passwall=y`；MT798x 的配置本身来自 `Y:\.config`，请确认该配置中仍保留 PassWall 选项。
