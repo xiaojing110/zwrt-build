@@ -103,7 +103,52 @@ SR1010 系列串口参数：
 | `usercfg` (`mtd2`) | `0x00200000` | 2 MiB | 原厂用户配置区 |
 | `defcfg` (`mtd3`) | `0x00400000` | 2 MiB | 原厂默认配置区 |
 
-## 5. 参考
+## 5. 恢复原厂（已刷且已备份）
+
+先确认当前是哪种布局，两种布局的恢复方式完全不同。
+
+### 情形 A：刷的是双槽版 `zte_zxslc-sr1010`
+
+原厂固件从未被覆盖，仍在另一个槽里，**不需要回写任何备份**：
+
+```bash
+zte-fwslot info          # 查看两个槽的版本 / 序列号
+zte-fwslot switch        # 校验并切换到另一个槽（原厂槽）
+reboot
+```
+
+LuCI 里也有对应的 `luci-app-zte-fwslot` 页面。切回原厂后，想再次用 ZWRT 就重复一次原厂 Web「本地升级」即可。
+
+### 情形 B：已经刷成 Max（合并单槽）
+
+Max 只改写了 `0x00600000..0x08000000` 这 122 MiB：
+
+| 原厂分区 | 偏移 | 大小 | Max 布局下的归属 |
+| --- | --- | --- | --- |
+| `firmware-slot1` | `0x00600000` | 41 MiB (`0x2900000`) | `kernel` 前 16 MiB + `ubi` 头 25 MiB |
+| `firmware-slot2` | `0x02f00000` | 41 MiB (`0x2900000`) | `ubi` 偏移 `0x1900000` |
+| `Plugin` | `0x05800000` | 40 MiB (`0x2800000`) | `ubi` 偏移 `0x4200000` |
+
+**`bootloader` / `tags` / `usercfg` / `defcfg`（`0x0..0x600000`，共 6 MiB）在 Max 下完全没动**，不要擦除、不需要恢复。
+
+因为 Max 的 DTS 不再暴露 `firmware-slot1/2`、`Plugin` 这三个分区名，`mtd write <分区名>` 已经不可用，只能按下列方式之一恢复（按推荐度排序）：
+
+1. **RAM 里启动双槽版 initramfs（推荐）**：用 `zte_zxslc-sr1010` profile 编译出的 `immortalwrt-zte-zx279133-zte_zxslc-sr1010-initramfs.itb`，通过串口/TFTP 在内存中启动。此时 `/proc/mtd` 会恢复成 `firmware-slot1` / `firmware-slot2` / `Plugin`，再按名字写回备份：
+
+   ```bash
+   mtd erase firmware-slot1 && mtd write /tmp/mtd-backup/slot1.bin firmware-slot1
+   mtd erase firmware-slot2 && mtd write /tmp/mtd-backup/slot2.bin firmware-slot2
+   mtd erase Plugin         && mtd write /tmp/mtd-backup/plugin.bin Plugin
+   reboot
+   ```
+
+2. **SPI-NAND 编程器 / 测试夹具整片写回**：直接写回事先做的 128 MiB 全盘镜像（或至少 `0x00600000..0x08000000` 这 122 MiB）。这是上游文档对严重故障的推荐做法，不需要设备能启动。
+
+3. **在当前 Max 系统里按绝对偏移写回**（最后手段，风险最高）：需要先 `ubidetach` 分离 UBI，再清空 `kernel`(16 MiB) 与 `ubi`(106 MiB) 两个 MTD，然后把 `slot1 + slot2 + Plugin` 拼成 122 MiB 连续镜像按偏移写入（`slot1` 头部 16 MiB → `kernel`，其余 25 MiB → `ubi` 偏移 0；`slot2` → `ubi` 偏移 `0x1900000`；`Plugin` → `ubi` 偏移 `0x4200000`）。偏移算错或擦除顺序不对会直接变砖，没有串口/编程器兜底时不要走这条路。
+
+恢复完成后第一次启动只接 LAN，确认能进原厂管理界面再联网。若之后还想用 ZWRT，从原厂 Web「本地升级」重新刷双槽版即可。
+
+## 6. 参考
 
 - [fxfall/ZWRT — SR1010 / SR1010 Max 刷机与 TTL 说明](https://github.com/fxfall/ZWRT/blob/next/docs/ttl-flash-sr1010.md)
 - [fxfall/ZWRT — 项目 README](https://github.com/fxfall/ZWRT/blob/next/README.md)
