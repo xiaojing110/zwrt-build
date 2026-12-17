@@ -1,0 +1,112 @@
+# ZWRT / MT798x 固件自动编译仓库
+
+本仓库通过 GitHub Actions 自动编译两套固件，并把产物发布到本仓库的 Releases。仓库只保存配置文件、编译流水线和说明文档，源码由流水线在每次构建时从上游拉取。
+
+| 设备 | 编译源码 | 配置文件 | 工作流 | Release 标签 |
+| --- | --- | --- | --- | --- |
+| **ZTE ZXSLC SR1010 Max**（`zte_zxslc-sr1010-max`） | `fxfall/ZWRT`，`next` 分支 | `configs/my.config` | `build-zwrt.yml` / **Build ZWRT Firmware** | `zwrt-YYYYMMDD-<sha>` |
+| **CMCC RAX3000M**（`cmcc_rax3000m`，eMMC / NAND，DDR4） | `chasey-dev/immortalwrt-mt798x-rebase`，`25.12` 分支 | `configs/mt798x-rax3000m.config` | `build-mt798x.yml` / **Build MT798x Firmware (RAX3000M)** | `mt798x-25.12-YYYYMMDD-<sha>` |
+
+## 目录结构
+
+```text
+.
+├── configs/
+│   ├── my.config                      # ZTE ZXSLC SR1010 Max（ZWRT）
+│   └── mt798x-rax3000m.config         # CMCC RAX3000M（Y:\.config 的原样副本）
+├── .github/workflows/
+│   ├── build-zwrt.yml                 # ZWRT 编译与发布
+│   └── build-mt798x.yml               # ImmortalWrt MT798x 编译与发布
+└── docs/
+    ├── flash-sr1010-max.md            # SR1010 Max 刷机/升级教程
+    └── flash-rax3000m.md              # RAX3000M 刷机/恢复教程
+```
+
+## 使用方法
+
+### 1. 准备 GitHub 仓库
+
+1. 将本仓库提交并推送到你自己的 GitHub 仓库（公开或私有均可）。
+2. 进入仓库 **Settings → Actions → General → Workflow permissions**，选择 **Read and write permissions**，否则工作流无法创建 Release。
+3. 如果仓库是 Fork 而来，请确认 **Actions** 页已启用工作流。
+
+### 2. 手动触发编译
+
+进入 **Actions**，选择对应工作流，点击 **Run workflow**。
+
+**ZTE ZXSLC SR1010 Max（ZWRT）**
+
+| 输入项 | 建议值 | 说明 |
+| --- | --- | --- |
+| `config_file` | `configs/my.config` | 仓库内的配置文件路径 |
+| `enable_ccache` | `true` | 启用 ccache 和 `dl` 缓存 |
+| `all_kmods` | `false` | 需要自建 kmod 软件源时可设为 `true` |
+
+**CMCC RAX3000M（ImmortalWrt MT798x）**
+
+| 输入项 | 建议值 | 说明 |
+| --- | --- | --- |
+| `enable_ccache` | `true` | 启用 ccache 和 `dl` 缓存 |
+| `all_kmods` | `false` | 需要自建 kmod 软件源时可设为 `true` |
+
+MT798x 工作流固定使用 `configs/mt798x-rax3000m.config`，没有配置文件输入项，避免误用其他机型的配置。
+
+### 3. 下载固件
+
+编译完成后进入仓库 **Releases**，下载对应标签下的产物。常规刷机请使用 `squashfs-sysupgrade` 镜像，`initramfs` / `recovery` 镜像用于首次引导或恢复，不要混用：
+
+- ZWRT / SR1010 Max：
+  - `immortalwrt-zte-zx279133-zte_zxslc-sr1010-max-squashfs-sysupgrade.bin`
+  - `immortalwrt-zte-zx279133-zte_zxslc-sr1010-max-initramfs.itb`
+- MT798x / RAX3000M：
+  - `immortalwrt-mediatek-filogic-cmcc_rax3000m-squashfs-sysupgrade.itb`
+  - `immortalwrt-mediatek-filogic-cmcc_rax3000m-initramfs-recovery.itb`
+  - 以及 Release 中附带的 eMMC / NAND U-Boot 预加载器、FIP 和 GPT 文件
+
+每次发布的同级目录通常还包含 `sha256sums`。刷机前请先校验文件哈希，并确认下载的是对应机型的固件。
+
+### 4. 修改配置
+
+- **ZWRT**：直接编辑 `configs/my.config`。按需增加 `CONFIG_PACKAGE_<包名>=y`；启用编译缓存时 `CONFIG_DEVEL=y` 和 `CONFIG_CCACHE=y` 必须同时存在。PassWall 及其依赖由 `build-zwrt.yml` 在编译时自动注入第三方 feed。
+- **MT798x**：`configs/mt798x-rax3000m.config` 是本地 `Y:\.config` 的原样副本（SHA256：`f9657f6e3da792898cdb395ea0864082f5e94a42314cac3ba6043e0ee7649f50`）。GitHub Actions 无法访问本机 Y 盘，因此要更新配置时，请把新的 `Y:\.config` 复制覆盖到 `configs/mt798x-rax3000m.config` 并提交。该配置中的 PassWall 由 ImmortalWrt 25.12 的 `luci` feed 提供，工作流不会额外注入 PassWall feed。
+- 不要把宽带账号、订阅地址、Wi-Fi 密码、私钥等敏感信息提交到仓库。
+
+### 5. 编译缓存与耗时
+
+- 两个工作流分别使用 `zwrt-ccache-*` 和 `mt798x-ccache-*` 缓存，互不影响；缓存内容包括 `.ccache` 和 `dl`。
+- 首次编译未命中缓存通常需要约 45–90 分钟，后续命中缓存会明显加快。工作流超时设置为 240 分钟。
+- 缓存容量上限设置为 4G，避免占满 GitHub 仓库的 10 GB 缓存总额。需要排查问题时，可用 `enable_ccache=false` 关闭缓存；
+- `all_kmods=true` 会把所有内核模块编译为模块并额外打包，适合自建与当前固件 `vermagic` 匹配的 kmod 源，但会明显增加编译时间。
+
+## 刷机教程
+
+- [ZTE ZXSLC SR1010 Max 刷机与升级](docs/flash-sr1010-max.md)
+- [CMCC RAX3000M 刷机与恢复](docs/flash-rax3000m.md)
+
+刷机前请务必阅读对应教程。几个最重要的安全红线：
+
+- SR1010 Max 是合并后的单槽布局，从 SR1010 双槽版切换到 Max 是单向操作，切换前必须完整备份原厂只读分区和双槽 MTD 分区。
+- SR1010 Max 固件只能用于 `zte_zxslc-sr1010-max`，不要用于标准 SR1010 双槽版。
+- RAX3000M 首次安装会替换原厂 U-Boot，eMMC 与 NAND 的 BL2/FIP 文件不能混用；本配置的预加载器为 DDR4 版本，面向 `cmcc_rax3000m`，不要用于 RAX3000Me、DDR3 版本或其他 profile。
+- 刷机过程中保持稳定供电，不要在写入或重启时断电。
+
+## 开源引用与致谢
+
+本仓库的流水线和文档基于以下开源项目与社区资料整理：
+
+- **ZWRT**（`fxfall/ZWRT`）：ZTE ZX279133 / ZX279132 的 ImmortalWrt 适配与固件源码；本仓库的编译配置和 SR1010 Max 刷机说明参考了 [ZWRT README](https://github.com/fxfall/ZWRT/blob/next/README.md)、[SR1010 / SR1010 Max 刷机文档](https://github.com/fxfall/ZWRT/blob/next/docs/ttl-flash-sr1010.md) 以及 [Issue #269 的 GitHub Actions 教程](https://github.com/fxfall/ZWRT/issues/269)。
+- **chasey-dev/immortalwrt-mt798x-rebase**：MT798x 编译源码，基于 ImmortalWrt 25.12 并引入 MTK OpenWrt Feeds 补丁：[仓库地址](https://github.com/chasey-dev/immortalwrt-mt798x-rebase)。
+- **ImmortalWrt / OpenWrt**：构建系统、packages、LuCI 和 U-Boot 支持：[ImmortalWrt](https://github.com/immortalwrt/immortalwrt)、[OpenWrt](https://github.com/openwrt/openwrt)。RAX3000M 的设备资料和首次安装说明参考了 [OpenWrt Wiki: CMCC RAX3000M](https://openwrt.org/toh/cmcc/rax3000m) 与 [OpenWrt PR #13513](https://github.com/openwrt/openwrt/pull/13513)。
+- **MTK OpenWrt Feeds**：联发科平台补丁与驱动来源，chasey-dev 仓库在其 README 中列出了对应提交：[mtk-openwrt-feeds](https://github.com/mediatek/mtk-openwrt-feeds)。
+- **PassWall**：透明代理 LuCI 应用及其依赖：[Openwrt-Passwall/openwrt-passwall](https://github.com/Openwrt-Passwall/openwrt-passwall)、[openwrt-passwall-packages](https://github.com/Openwrt-Passwall/openwrt-passwall-packages)，项目遵循 GPL-3.0。
+- **GitHub Actions**：工作流使用 [actions/checkout](https://github.com/actions/checkout)、[actions/cache](https://github.com/actions/cache) 和 [softprops/action-gh-release](https://github.com/softprops/action-gh-release)。
+
+以上上游项目的源码、二进制和文档分别遵循其仓库中的许可证（例如 GPL-2.0、GPL-3.0 等）；本仓库仅保存编译配置、工作流和说明文档。刷机步骤整理自上列开源文档，如与上游最新说明不一致，请以上游为准。
+
+## 常见问题
+
+- **工作流无法创建 Release**：检查 **Settings → Actions → General → Workflow permissions** 是否为 **Read and write permissions**。
+- **编译失败**：查看 Actions 失败步骤的完整日志；上游源码、feed 或软件包更新都可能导致短暂不兼容。
+- **连续两次编译很慢**：确认 `enable_ccache=true`，并尽量保持 `configs/` 不变以复用缓存。
+- **Release 中找不到 PassWall**：ZWRT 构建检查 `CONFIG_PACKAGE_luci-app-passwall=y`；MT798x 的配置本身来自 `Y:\.config`，请确认该配置中仍保留 PassWall 选项。
+- **不知道下载哪个文件**：按 [SR1010 Max](docs/flash-sr1010-max.md) 或 [RAX3000M](docs/flash-rax3000m.md) 教程中的文件名对应关系选择。
