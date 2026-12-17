@@ -64,7 +64,26 @@ MT798x 工作流固定使用 `configs/mt798x-rax3000m.config`，没有配置文�
 
 该工作流只产出一件事：把 Max 的极简 `initramfs.itb` 用 `sr1010-mkfw.py --dummy-rootfs` 打成原厂格式的 `initramfs-factory.bin`（`H_FS_SIZE=4096`）。它**不是**正式固件，只在“双槽 → Max”迁移时用于把设备引导到 Max 设备树，详见 [SR1010 Max 教程第 3 节](docs/flash-sr1010-max.md)。
 
-### 3. 下载固件
+### 3. 定时自动编译（每天中午 12:00）
+
+`build-zwrt.yml` 带一个 `schedule`：`cron: "0 4 * * *"`。GitHub 的 cron 固定按 **UTC** 解释，`04:00 UTC` 就是**北京时间 12:00**。
+
+定时触发时会先跑一个 `check` job 做上游比对，**只有上游有更新才真正编译**：
+
+1. `git ls-remote` 取 `fxfall/ZWRT@next` 当前 HEAD 的前 7 位 sha；
+2. 用 `gh release list` 找到最近一个 `zwrt-*` Release，从 tag（`zwrt-YYYYMMDD-<sha>`）里取出 sha；
+3. 两者相同 → `build=false`，`build` job 直接跳过（不浪费 Actions 分钟数）；不同或还没有任何 Release → 编译并发 Release。
+
+手动 **Run workflow** 不受该判断影响，永远编译；想强制用上游同一 commit 重编一次，用手动触发即可。
+
+需要注意几点：
+
+- 定时任务只在**默认分支**上生效，且 GitHub 会对**连续 60 天无提交活动**的仓库自动暂停 schedule；长期不提交时进 Actions 页重新启用即可。
+- 两个 job 共用 `concurrency: zwrt-build`，定时与手动不会同时跑。
+- 跳过的原因会写进 run 的 Summary（`upstream` / `last release` / `reason`），不用翻日志。
+- 目前只有“正常固件”工作流带定时；MT798x 与中转包工作流保持手动触发。
+
+### 4. 下载固件
 
 编译完成后进入仓库 **Releases**，下载对应标签下的产物。常规刷机请使用 `squashfs-sysupgrade` 镜像，`initramfs` / `recovery` 镜像用于首次引导或恢复，不要混用：
 
@@ -78,7 +97,7 @@ MT798x 工作流固定使用 `configs/mt798x-rax3000m.config`，没有配置文�
 
 每次发布的同级目录通常还包含 `sha256sums`。刷机前请先校验文件哈希，并确认下载的是对应机型的固件。
 
-### 4. 修改配置
+### 5. 修改配置
 
 - **ZWRT**：直接编辑 `configs/my.config`。按需增加 `CONFIG_PACKAGE_<包名>=y`；启用编译缓存时 `CONFIG_DEVEL=y` 和 `CONFIG_CCACHE=y` 必须同时存在。PassWall 及其依赖由 `build-zwrt.yml` 在编译时注入 `custom_pkgs` feed（ZWRT 自带 feed 缺少 `shadowsocksr-libev`，靠它提供）。`configs/my.config` 里的 PassWall 选项符号按新版写法（`INCLUDE_Geoview`）；旧版符号是 `INCLUDE_V2ray_Geoview`。
 - **Go 工具链**：`custom_pkgs` 里的 `xray-core` 26.11.9 与 `sing-box` 1.15 的 `go.mod` 要求 Go ≥ 1.27，而 ZWRT 默认是 1.26 且 `GOTOOLCHAIN=local`。工作流的 **Patch Go packages to use Go 1.27** 步骤会把 `feeds/` 下所有 `PKG_BUILD_DEPENDS:=golang/host` 改成 `golang1.27/host`（feed 里自带 `golang1.27` = 1.27.4）。新增 Go 包时无需再改工作流。
@@ -87,7 +106,7 @@ MT798x 工作流固定使用 `configs/mt798x-rax3000m.config`，没有配置文�
 - **MT798x**：`configs/mt798x-rax3000m.config` 是本地 `Y:\.config` 的原样副本（SHA256：`f9657f6e3da792898cdb395ea0864082f5e94a42314cac3ba6043e0ee7649f50`）。GitHub Actions 无法访问本机 Y 盘，因此要更新配置时，请把新的 `Y:\.config` 复制覆盖到 `configs/mt798x-rax3000m.config` 并提交。该配置中的 PassWall 由 ImmortalWrt 25.12 的 `luci` feed 提供，工作流不会额外注入 PassWall feed。
 - 不要把宽带账号、订阅地址、Wi-Fi 密码、私钥等敏感信息提交到仓库。
 
-### 5. 编译缓存与耗时
+### 6. 编译缓存与耗时
 
 - 两个工作流分别使用 `zwrt-ccache-*` 和 `mt798x-ccache-*` 缓存，互不影响；缓存内容包括 `.ccache` 和 `dl`。
 - 首次编译未命中缓存通常需要约 45–90 分钟，后续命中缓存会明显加快。工作流超时设置为 240 分钟。

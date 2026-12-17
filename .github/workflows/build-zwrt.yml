@@ -15,15 +15,80 @@ on:
         description: "同时编译全部 kmod 模块并打包（适合自建 kmod 源）"
         type: boolean
         default: false
-  # 如需每周自动同步 fxfall/ZWRT 最新代码并发布，取消下面两行注释：
-  # schedule:
-  #   - cron: "0 20 * * 0"
+  schedule:
+    # 每天 04:00 UTC = 北京时间 12:00（GitHub 的 cron 固定按 UTC 解释）
+    - cron: "0 4 * * *"
 
 permissions:
   contents: write
 
+# 定时与手动构建共用同一组，避免两次构建同时写 Release / 抢缓存
+concurrency:
+  group: zwrt-build
+  cancel-in-progress: false
+
 jobs:
+  # 定时触发时先比对上游 fxfall/ZWRT@next 的最新提交：
+  # 与最近一次 zwrt-* Release tag 里的 sha 相同就跳过，只有上游有更新才真正编译。
+  # 手动 workflow_dispatch 始终编译。
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      build: ${{ steps.decide.outputs.build }}
+    steps:
+      - name: Compare upstream HEAD with latest release
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          upstream=$(git ls-remote https://github.com/fxfall/ZWRT.git refs/heads/next | awk '{print substr($1,1,7)}' || true)
+          echo "upstream next = ${upstream:-<unknown>}"
+
+          last_tag=$(gh release list -R "$GITHUB_REPOSITORY" --limit 50 \
+              --json tagName,createdAt \
+              -q '[.[] | select(.tagName | startswith("zwrt-"))] | sort_by(.createdAt) | last | .tagName' \
+              2>/dev/null || true)
+          last_sha=""
+          case "${last_tag}" in
+            zwrt-*) last_sha="${last_tag##*-}" ;;
+            *) last_tag="" ;;
+          esac
+          echo "latest release tag = ${last_tag:-<none>}"
+          echo "latest release sha = ${last_sha:-<none>}"
+
+          if [ "${EVENT}" != "schedule" ]; then
+            reason="manual trigger"
+            build=true
+          elif [ -z "${upstream}" ]; then
+            reason="cannot resolve upstream HEAD, building anyway"
+            build=true
+          elif [ -z "${last_sha}" ]; then
+            reason="no previous release"
+            build=true
+          elif [ "${last_sha}" = "${upstream}" ]; then
+            reason="upstream unchanged (${upstream})"
+            build=false
+          else
+            reason="upstream updated ${last_sha} -> ${upstream}"
+            build=true
+          fi
+
+          echo "build=${build} (${reason})"
+          echo "build=${build}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### ZWRT build decision"
+            echo ""
+            echo "- upstream: \`${upstream}\`"
+            echo "- last release: \`${last_tag:-none}\`"
+            echo "- build: **${build}**"
+            echo "- reason: ${reason}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
