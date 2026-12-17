@@ -67,7 +67,8 @@ MT798x 工作流固定使用 `configs/mt798x-rax3000m.config`，没有配置文�
 
 ### 4. 修改配置
 
-- **ZWRT**：直接编辑 `configs/my.config`。按需增加 `CONFIG_PACKAGE_<包名>=y`；启用编译缓存时 `CONFIG_DEVEL=y` 和 `CONFIG_CCACHE=y` 必须同时存在。PassWall 及其依赖由 `build-zwrt.yml` 在编译时自动注入第三方 feed。
+- **ZWRT**：直接编辑 `configs/my.config`。按需增加 `CONFIG_PACKAGE_<包名>=y`；启用编译缓存时 `CONFIG_DEVEL=y` 和 `CONFIG_CCACHE=y` 必须同时存在。PassWall 及其依赖由 `build-zwrt.yml` 在编译时自动注入第三方 feed（ZWRT 自带 feeds 缺少 `shadowsocksr-libev`，必须靠注入的 `passwall_packages` 提供）。
+- **不要开启 `INCLUDE_Shadowsocks_Rust_Client`**：`shadowsocks-rust` 会拉起 `rust/host` 工具链，编译体积和耗时极大，在 GitHub Actions 上很容易因磁盘或超时失败。需要 SS 系节点时用 `INCLUDE_ShadowsocksR_Libev_Client`（纯 C，开销小）。
 - **MT798x**：`configs/mt798x-rax3000m.config` 是本地 `Y:\.config` 的原样副本（SHA256：`f9657f6e3da792898cdb395ea0864082f5e94a42314cac3ba6043e0ee7649f50`）。GitHub Actions 无法访问本机 Y 盘，因此要更新配置时，请把新的 `Y:\.config` 复制覆盖到 `configs/mt798x-rax3000m.config` 并提交。该配置中的 PassWall 由 ImmortalWrt 25.12 的 `luci` feed 提供，工作流不会额外注入 PassWall feed。
 - 不要把宽带账号、订阅地址、Wi-Fi 密码、私钥等敏感信息提交到仓库。
 
@@ -106,7 +107,8 @@ MT798x 工作流固定使用 `configs/mt798x-rax3000m.config`，没有配置文�
 ## 常见问题
 
 - **工作流无法创建 Release**：检查 **Settings → Actions → General → Workflow permissions** 是否为 **Read and write permissions**。
-- **编译失败**：查看 Actions 失败步骤的完整日志；上游源码、feed 或软件包更新都可能导致短暂不兼容。
+- **编译失败**：失败时工作流会打印 `::error::` 注解，指出出错阶段和关键错误行，并上传 `zwrt-build-logs` / `mt798x-build-logs` 日志附件（保留 7 天）。下载该 artifact 后搜索 `Error 2`、`No space left`、`missing dependencies` 即可定位。上游源码、feed 或软件包更新都可能导致短暂不兼容。
+- **MT798x 构建特别慢或失败**：`configs/mt798x-rax3000m.config` 里启用了 `CONFIG_PACKAGE_shadowsocks-rust-ssserver=y`，它同样会构建 `rust/host`。如果不需要 SS 服务端，建议改成 `# CONFIG_PACKAGE_shadowsocks-rust-ssserver is not set` 后再编译。
 - **连续两次编译很慢**：确认 `enable_ccache=true`，并尽量保持 `configs/` 不变以复用缓存。
 - **Release 中找不到 PassWall**：ZWRT 构建检查 `CONFIG_PACKAGE_luci-app-passwall=y`；MT798x 的配置本身来自 `Y:\.config`，请确认该配置中仍保留 PassWall 选项。
 - **不知道下载哪个文件**：按 [SR1010 Max](docs/flash-sr1010-max.md) 或 [RAX3000M](docs/flash-rax3000m.md) 教程中的文件名对应关系选择。
