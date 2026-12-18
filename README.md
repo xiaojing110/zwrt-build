@@ -8,7 +8,9 @@
 | **CMCC RAX3000M**（`cmcc_rax3000m`，eMMC / NAND，DDR4） | `chasey-dev/immortalwrt-mt798x-rebase`，`25.12` 分支 | `configs/mt798x-rax3000m.config` | `build-mt798x.yml` / **Build MT798x Firmware (RAX3000M)** | `mt798x-25.12-YYYYMMDD-<sha>` |
 | **SR1010 双槽 → Max 中转包** | 同 ZWRT | `configs/sr1010-max-migration.config`（极简，无插件） | `build-sr1010-migration.yml` / **Build SR1010 Transition Package** | `sr1010-transit` |
 
-第三方软件源只用一个：`custom_pkgs` = [xiaojing110/package](https://github.com/xiaojing110/package)，它完整收录 PassWall 生态且版本较新（`luci-app-passwall` 26.12.13、`sing-box` 1.15.0-beta.1、`xray-core` 26.11.9 等）。`custom_pkgs` 没有的通用包（`haproxy`、`shadow-tls`、`unzip`、`lua`、`lyaml`）仍由 ZWRT 自带 feed 提供。
+第三方软件源只用一个：`custom_pkgs` = [xiaojing110/package](https://github.com/xiaojing110/package)，它完整收录 PassWall 生态且版本较新（`luci-app-passwall` 26.12.13、`sing-box` 1.15.0-beta.1、`xray-core` 26.11.9、`mosdns` 5.3.4 + `luci-app-mosdns` 1.7.15 等）。`custom_pkgs` 没有的通用包（`haproxy`、`shadow-tls`、`unzip`、`lua`、`lyaml`）仍由 ZWRT 自带 feed 提供。两个工作流都把 `custom_pkgs` 放在 `feeds.conf.default` **最前面**，同名包优先使用该仓库的最新版本，其余包回落到 ImmortalWrt / ZWRT 自带 feed。
+
+`configs/my.config` 与 `configs/mt798x-rax3000m.config` 目前都启用了 **mosdns**（`mosdns` + `luci-app-mosdns` + 中文包 + `geo2txt` / `v2ray-geoip` / `v2ray-geosite` 依赖）。mosdns 默认监听 5335，与 PassWall 的 `chinadns-ng` / `smartdns` 不冲突。
 
 ## 目录结构
 
@@ -17,7 +19,7 @@
 ├── configs/
 │   ├── my.config                      # ZTE ZXSLC SR1010 Max（ZWRT，含 PassWall）
 │   ├── sr1010-max-migration.config    # 双槽 → Max 中转包专用（极简，仅 initramfs）
-│   └── mt798x-rax3000m.config         # CMCC RAX3000M（Y:\.config 的原样副本）
+│   └── mt798x-rax3000m.config         # CMCC RAX3000M（基于 Y:\.config，另加 mosdns）
 ├── .github/workflows/
 │   ├── build-zwrt.yml                 # ZWRT 编译与发布
 │   ├── build-mt798x.yml               # ImmortalWrt MT798x 编译与发布
@@ -103,7 +105,7 @@ MT798x 工作流固定使用 `configs/mt798x-rax3000m.config`，没有配置文�
 - **Go 工具链**：`custom_pkgs` 里的 `xray-core` 26.11.9 与 `sing-box` 1.15 的 `go.mod` 要求 Go ≥ 1.27，而 ZWRT 默认是 1.26 且 `GOTOOLCHAIN=local`。工作流的 **Patch Go packages to use Go 1.27** 步骤会把 `feeds/` 下所有 `PKG_BUILD_DEPENDS:=golang/host` 改成 `golang1.27/host`（feed 里自带 `golang1.27` = 1.27.4）。新增 Go 包时无需再改工作流。
 - 注：`custom_pkgs` 的 `sing-box` 当前是 `1.15.0-beta.1`（beta）。若想用稳定版，把该 feed 换成官方 `passwall_packages` 即可，其它配置不用动。
 - **不要开启 `INCLUDE_Shadowsocks_Rust_Client`**：`shadowsocks-rust` 会拉起 `rust/host` 工具链，编译体积和耗时极大，在 GitHub Actions 上很容易因磁盘或超时失败。需要 SS 系节点时用 `INCLUDE_ShadowsocksR_Libev_Client`（纯 C，开销小）。
-- **MT798x**：`configs/mt798x-rax3000m.config` 是本地 `Y:\.config` 的原样副本（SHA256：`f9657f6e3da792898cdb395ea0864082f5e94a42314cac3ba6043e0ee7649f50`）。GitHub Actions 无法访问本机 Y 盘，因此要更新配置时，请把新的 `Y:\.config` 复制覆盖到 `configs/mt798x-rax3000m.config` 并提交。该配置中的 PassWall 由 ImmortalWrt 25.12 的 `luci` feed 提供，工作流不会额外注入 PassWall feed。
+- **MT798x**：`configs/mt798x-rax3000m.config` 基于本地 `Y:\.config`，并额外开启了 `mosdns` / `luci-app-mosdns` / `luci-i18n-mosdns-zh-cn` / `geo2txt` / `v2ray-geoip` / `v2ray-geosite`（当前 SHA256：`d8abef80b07f62dad04745e2514381087c4ba1069711590464a90d58108d9d1a`）。GitHub Actions 无法访问本机 Y 盘，因此要更新配置时，请把新的 `Y:\.config` 复制覆盖到 `configs/mt798x-rax3000m.config`，再重新加上上述 mosdns 几行并提交。`custom_pkgs` 在 feed 列表最前面，PassWall / sing-box / xray / mosdns 等均优先使用该仓库版本；PassWall 选项符号使用新版的 `INCLUDE_Geoview`。
 - 不要把宽带账号、订阅地址、Wi-Fi 密码、私钥等敏感信息提交到仓库。
 
 ### 6. 编译缓存与耗时

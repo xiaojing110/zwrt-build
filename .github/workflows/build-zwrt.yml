@@ -184,7 +184,8 @@ jobs:
           # PassWall 的默认依赖里有几个 ZWRT feeds 不提供的包（尤其
           # shadowsocksr-libev），全部依赖 custom_pkgs，这里逐个确认。
           for pkg in luci-app-passwall shadowsocksr-libev xray-core sing-box \
-                     chinadns-ng lyaml geoview simple-obfs haproxy; do
+                     chinadns-ng lyaml geoview simple-obfs haproxy \
+                     mosdns luci-app-mosdns geo2txt v2ray-geodata; do
             if ls -d package/feeds/*/"$pkg" >/dev/null 2>&1; then
               echo "OK   $pkg -> $(ls -d package/feeds/*/"$pkg" | tr '\n' ' ')"
             else

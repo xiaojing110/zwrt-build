@@ -78,11 +78,31 @@ jobs:
             mt798x-ccache-${{ hashFiles('configs/mt798x-rax3000m.config') }}-
             mt798x-ccache-
 
+      - name: Add custom package feed (highest priority)
+        working-directory: mt798x
+        run: |
+          # 放到 feeds.conf.default 最前面：scripts/feeds 按 feed 顺序取同名包，
+          # 因此 passwall / sing-box / xray / mosdns 等优先使用 custom_pkgs 的最新版本，
+          # 而不是 ImmortalWrt 自带 feed 里的版本。
+          {
+            echo 'src-git custom_pkgs https://github.com/xiaojing110/package.git;main'
+            cat feeds.conf.default
+          } > feeds.conf.custom
+          mv feeds.conf.custom feeds.conf.default
+          grep -n 'custom_pkgs' feeds.conf.default
+
       - name: Update & install feeds
         working-directory: mt798x
         run: |
           ./scripts/feeds update -a
           ./scripts/feeds install -a
+          for pkg in mosdns luci-app-mosdns geo2txt v2ray-geodata; do
+            if ls -d package/feeds/*/"$pkg" >/dev/null 2>&1; then
+              echo "OK   $pkg -> $(ls -d package/feeds/*/"$pkg" | tr '\n' ' ')"
+            else
+              echo "::warning::$pkg not found in installed feeds"
+            fi
+          done
 
       # 同 ZWRT：丢弃上次恢复的 Go 模块缓存，避免 stale 缓存导致 Go 包编译失败
       - name: Reset Go module cache
@@ -108,7 +128,9 @@ jobs:
           grep -q '^CONFIG_TARGET_mediatek_filogic_DEVICE_cmcc_rax3000m=y$' .config
           grep -q '^CONFIG_PACKAGE_luci-app-passwall=y$' .config
           grep -q '^CONFIG_PACKAGE_sing-box=y$' .config
-          echo "Confirmed: cmcc_rax3000m + luci-app-passwall + sing-box"
+          grep -q '^CONFIG_PACKAGE_mosdns=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-app-mosdns=y$' .config
+          echo "Confirmed: cmcc_rax3000m + luci-app-passwall + sing-box + mosdns"
 
       - name: Download sources
         working-directory: mt798x
