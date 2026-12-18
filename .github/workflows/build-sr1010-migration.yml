@@ -95,7 +95,8 @@ jobs:
         working-directory: zwrt
         run: |
           make download -j"$(nproc)"
-          find dl -size -1024c -exec rm -f {} \;
+          # 只清理顶层占位文件，不要动 dl/go-mod-cache
+          find dl -maxdepth 1 -type f -size -1024c -exec rm -f {} \;
 
       - name: Build initramfs
         working-directory: zwrt

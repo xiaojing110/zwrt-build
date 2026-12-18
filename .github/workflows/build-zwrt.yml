@@ -169,6 +169,13 @@ jobs:
           mv feeds.conf.passwall feeds.conf.default
           grep -n 'custom_pkgs' feeds.conf.default
 
+      # dl/ 里除了源码包，还有 golang 包共享的模块缓存 dl/go-mod-cache。
+      # 缓存是从上一次构建恢复的，版本/内容可能与本次 go.sum 不一致，
+      # 旧缓存会让 "go build" 报 "no required module provides package ..."。
+      # 这里删掉它，让 Go 重新按需下载（体积不大，远小于整包 dl）。
+      - name: Reset Go module cache
+        run: rm -rf zwrt/dl/go-mod-cache
+
       - name: Update & install feeds
         working-directory: zwrt
         run: |
@@ -247,7 +254,10 @@ jobs:
         working-directory: zwrt
         run: |
           make download -j$(nproc)
-          find dl -size -1024c -exec rm -f {} \;
+          # 只清理 dl/ 顶层的失败占位文件；必须限制 maxdepth，
+          # 否则会删掉 dl/go-mod-cache 里 <1 KiB 的源码文件，
+          # 导致 geoview / sing-box 等 Go 包报 "no required module provides package"。
+          find dl -maxdepth 1 -type f -size -1024c -exec rm -f {} \;
 
       - name: Build firmware
         working-directory: zwrt
@@ -292,6 +302,12 @@ jobs:
           path: /tmp/build-*.log
           retention-days: 7
           if-no-files-found: warn
+
+      # 本次编译会重新生成 go-mod-cache；不要把它再存进 Actions 缓存，
+      # 否则下次恢复的又是可能不完整的缓存（zip 解压中断即留下坏状态）。
+      - name: Keep Go module cache out of CI cache
+        if: always()
+        run: rm -rf zwrt/dl/go-mod-cache
 
       - name: Collect artifacts
         env:

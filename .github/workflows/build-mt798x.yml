@@ -84,6 +84,10 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
+      # 同 ZWRT：丢弃上次恢复的 Go 模块缓存，避免 stale 缓存导致 Go 包编译失败
+      - name: Reset Go module cache
+        run: rm -rf mt798x/dl/go-mod-cache
+
       - name: Apply Y:\ config
         working-directory: mt798x
         env:
@@ -110,7 +114,8 @@ jobs:
         working-directory: mt798x
         run: |
           make download -j$(nproc)
-          find dl -size -1024c -exec rm -f {} \;
+          # 只清理顶层占位文件，不要动 dl/go-mod-cache
+          find dl -maxdepth 1 -type f -size -1024c -exec rm -f {} \;
 
       - name: Build firmware
         working-directory: mt798x
@@ -155,6 +160,10 @@ jobs:
           path: /tmp/build-*.log
           retention-days: 7
           if-no-files-found: warn
+
+      - name: Keep Go module cache out of CI cache
+        if: always()
+        run: rm -rf mt798x/dl/go-mod-cache
 
       - name: Collect artifacts
         env:
