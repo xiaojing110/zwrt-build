@@ -99,6 +99,8 @@ MT798x 工作流固定使用 `configs/mt798x-rax3000m.config`，没有配置文�
 
 每次发布的同级目录通常还包含 `sha256sums`。刷机前请先校验文件哈希，并确认下载的是对应机型的固件。
 
+每个 Release 的说明里会自动附上：固件来源与配置、**后台地址 `http://10.0.0.1`**，以及上游仓库自上次 Release 以来的提交列表（含完整对比链接）；首次发布或上游历史变基时会给出手动对比链接。
+
 ### 5. 修改配置
 
 - **ZWRT**：直接编辑 `configs/my.config`。按需增加 `CONFIG_PACKAGE_<包名>=y`；启用编译缓存时 `CONFIG_DEVEL=y` 和 `CONFIG_CCACHE=y` 必须同时存在。PassWall 及其依赖由 `build-zwrt.yml` 在编译时注入 `custom_pkgs` feed（ZWRT 自带 feed 缺少 `shadowsocksr-libev`，靠它提供）。`configs/my.config` 里的 PassWall 选项符号按新版写法（`INCLUDE_Geoview`）；旧版符号是 `INCLUDE_V2ray_Geoview`。

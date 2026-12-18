@@ -211,14 +211,73 @@ jobs:
           fi
           ls -lh release/
 
+      # 生成 Release 说明：固件信息 + 后台地址 + 上游 chasey-dev 仓库自上次发布以来的提交
+      - name: Generate release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CUR_SHA: ${{ steps.mt798x.outputs.sha }}
+        run: |
+          set -euo pipefail
+          UPSTREAM=chasey-dev/immortalwrt-mt798x-rebase
+          BRANCH=25.12
+          notes=release-notes.md
+
+          last_tag=$(gh release list -R "$GITHUB_REPOSITORY" --limit 50 \
+              --json tagName,createdAt \
+              -q '[.[] | select(.tagName | startswith("mt798x-"))] | sort_by(.createdAt) | last | .tagName' \
+              2>/dev/null || true)
+          prev_sha=""
+          case "${last_tag}" in
+            mt798x-*) prev_sha="${last_tag##*-}" ;;
+          esac
+          echo "latest release tag = ${last_tag:-<none>} (prev sha: ${prev_sha:-<none>})"
+
+          {
+            echo "- Source: \`${UPSTREAM}@${BRANCH}\` (\`${CUR_SHA}\`)"
+            echo "- Target: \`mediatek/filogic\` / \`cmcc_rax3000m\`"
+            echo "- Config: \`configs/mt798x-rax3000m.config\`"
+            echo "- Plugins: PassWall、sing-box、mosdns（第三方包源 \`xiaojing110/package\` + ImmortalWrt feeds）"
+            echo "- 后台地址: http://10.0.0.1 （默认无密码，首次登录后请立即设置 root 密码）"
+            echo ""
+            echo "## 更新说明"
+            echo ""
+          } > "$notes"
+
+          if [ -z "${prev_sha}" ]; then
+            {
+              echo "- 首次发布，没有历史 Release 可比对。"
+              echo "- 当前上游提交: [\`${CUR_SHA}\`](https://github.com/${UPSTREAM}/commit/${CUR_SHA})"
+            } >> "$notes"
+          else
+            old_full=$(gh api "repos/${UPSTREAM}/commits/${prev_sha}" --jq .sha 2>/dev/null || true)
+            new_full=$(gh api "repos/${UPSTREAM}/commits/${CUR_SHA}" --jq .sha 2>/dev/null || true)
+            if [ -n "${old_full}" ] && [ -n "${new_full}" ]; then
+              if gh api "repos/${UPSTREAM}/compare/${old_full}...${new_full}" \
+                  --jq '.commits[] | "- " + (.commit.message | split("\n")[0])' > /tmp/changelog.md 2>/dev/null; then
+                if [ -s /tmp/changelog.md ]; then
+                  echo "自上次发布（\`${prev_sha}\`）以来的上游提交：" >> "$notes"
+                  echo "" >> "$notes"
+                  cat /tmp/changelog.md >> "$notes"
+                else
+                  echo "- 与上次发布（\`${prev_sha}\`）相比，上游没有新的提交。" >> "$notes"
+                fi
+                echo "" >> "$notes"
+                echo "完整对比: https://github.com/${UPSTREAM}/compare/${old_full}...${new_full}" >> "$notes"
+              else
+                echo "- 无法通过 GitHub API 获取 \`${prev_sha}...${CUR_SHA}\` 的提交对比（上游历史可能已变基或 API 限流）。" >> "$notes"
+                echo "- 完整对比: https://github.com/${UPSTREAM}/compare/${prev_sha}...${CUR_SHA}" >> "$notes"
+              fi
+            else
+              echo "- 无法解析上次发布对应的上游提交（\`${prev_sha}\`），本次直接构建 \`${CUR_SHA}\`。" >> "$notes"
+            fi
+          fi
+          echo "----- release notes -----"
+          cat "$notes"
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.mt798x.outputs.tag }}
           name: "ImmortalWrt MT798x ${{ steps.mt798x.outputs.tag }}"
-          body: |
-            - Source: `chasey-dev/immortalwrt-mt798x-rebase@25.12` (`${{ steps.mt798x.outputs.sha }}`)
-            - Target: `mediatek/filogic` / `cmcc_rax3000m`
-            - Config: `configs/mt798x-rax3000m.config`（直接复制自 `Y:\.config`）
-            - Plugins: PassWall（ImmortalWrt feeds）
+          body_path: release-notes.md
           files: release/*
