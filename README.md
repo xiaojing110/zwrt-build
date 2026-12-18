@@ -107,9 +107,7 @@ MT798x 工作流固定使用 `configs/mt798x-rax3000m.config`，没有配置文�
 - **Go 工具链**：`custom_pkgs` 里的 `xray-core` 26.11.9 与 `sing-box` 1.15 的 `go.mod` 要求 Go ≥ 1.27，而 ZWRT 默认是 1.26 且 `GOTOOLCHAIN=local`。工作流的 **Patch Go packages to use Go 1.27** 步骤会把 `feeds/` 下所有 `PKG_BUILD_DEPENDS:=golang/host` 改成 `golang1.27/host`（feed 里自带 `golang1.27` = 1.27.4）。新增 Go 包时无需再改工作流。
 - 注：`custom_pkgs` 的 `sing-box` 当前是 `1.15.0-beta.1`（beta）。若想用稳定版，把该 feed 换成官方 `passwall_packages` 即可，其它配置不用动。
 - **不要开启 `INCLUDE_Shadowsocks_Rust_Client`**：`shadowsocks-rust` 会拉起 `rust/host` 工具链，编译体积和耗时极大，在 GitHub Actions 上很容易因磁盘或超时失败。需要 SS 系节点时用 `INCLUDE_ShadowsocksR_Libev_Client`（纯 C，开销小）。
-- **MT798x**：`configs/mt798x-rax3000m.config` 基于本地 `Y:\.config`，并额外开启了 `mosdns` / `luci-app-mosdns` / `luci-i18n-mosdns-zh-cn` / `geo2txt` / `v2ray-geoip` / `v2ray-geosite`（当前 SHA256：`1da61b06a8a688b1c618993ec2126c0dd950ef9cb1d0a291e5508bf9df5a5f51`）。GitHub Actions 无法访问本机 Y 盘，因此要更新配置时，请把新的 `Y:\.config` 复制覆盖到 `configs/mt798x-rax3000m.config`，再重新加上上述 mosdns 几行并提交。`custom_pkgs` 在 feed 列表最前面，PassWall / sing-box / xray / mosdns 等均优先使用该仓库版本；PassWall 选项符号使用新版的 `INCLUDE_Geoview`。
-
-**默认后台地址**：两个固件的首次启动 LAN IP 都已改为 `10.0.0.1`（工作流会修改 `package/base-files/files/bin/config_generate`，并同步了 `CONFIG_TARGET_PREINIT_IP`），避免与光猫常用的 `192.168.1.1` 冲突。`config_generate` 里其他接口的默认网段也同步改为 `10.0.x.1`（`ipad=${ipaddr:-"10.0.$((addr_offset++)).1"}`）。升级时若选择保留原有配置，LAN IP 不会被强制覆盖；全新刷机或恢复默认配置后使用 `http://10.0.0.1`。
+- **MT798x**：`configs/mt798x-rax3000m.config` 基于本地 `Y:\.config`，并额外开启了 `mosdns` / `luci-app-mosdns` / `luci-i18n-mosdns-zh-cn` / `geo2txt` / `v2ray-geoip` / `v2ray-geosite`（当前 SHA256：`d8abef80b07f62dad04745e2514381087c4ba1069711590464a90d58108d9d1a`）。GitHub Actions 无法访问本机 Y 盘，因此要更新配置时，请把新的 `Y:\.config` 复制覆盖到 `configs/mt798x-rax3000m.config`，再重新加上上述 mosdns 几行并提交。`custom_pkgs` 在 feed 列表最前面，PassWall / sing-box / xray / mosdns 等均优先使用该仓库版本；PassWall 选项符号使用新版的 `INCLUDE_Geoview`。
 - 不要把宽带账号、订阅地址、Wi-Fi 密码、私钥等敏感信息提交到仓库。
 
 ### 6. 编译缓存与耗时

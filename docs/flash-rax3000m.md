@@ -49,8 +49,8 @@ cat /proc/mtd
 3. 或在 SSH 中执行：
 
 ```bash
-scp immortalwrt-mediatek-filogic-cmcc_rax3000m-squashfs-sysupgrade.itb root@10.0.0.1:/tmp/
-ssh root@10.0.0.1
+scp immortalwrt-mediatek-filogic-cmcc_rax3000m-squashfs-sysupgrade.itb root@192.168.1.1:/tmp/
+ssh root@192.168.1.1
 sysupgrade -v /tmp/immortalwrt-mediatek-filogic-cmcc_rax3000m-squashfs-sysupgrade.itb
 ```
 
@@ -60,7 +60,7 @@ sysupgrade -v /tmp/immortalwrt-mediatek-filogic-cmcc_rax3000m-squashfs-sysupgrad
 >
 > 如果设备当前是原厂固件或其他 U-Boot / 分区布局，请勿直接按本节升级，先阅读第 5 节。
 
-默认管理地址为 `http://10.0.0.1`，首次登录后请立即设置 root 密码。
+默认管理地址为 `http://192.168.1.1`，首次登录后请立即设置 root 密码。
 
 ## 4. TFTP 恢复模式
 

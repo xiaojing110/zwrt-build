@@ -138,20 +138,6 @@ jobs:
           echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
           echo "tag=zwrt-${DATE}-${SHA}" >> "$GITHUB_OUTPUT"
 
-      # 默认后台 LAN IP 改为 10.0.0.1，避免与光猫常见的 192.168.1.1 冲突。
-      # config_generate 负责首次启动生成 /etc/config/network 的 lan 配置。
-      # 同时把其他接口的默认网段从 192.168.x.1 改为 10.0.x.1。
-      - name: Set default LAN IP to 10.0.0.1
-        working-directory: zwrt
-        run: |
-          f=package/base-files/files/bin/config_generate
-          sed -i '/lan) ipad=/s/192\.168\.1\.1/10.0.0.1/' "$f"
-          sed -i '/\*) ipad=/s/192\.168\./10.0./' "$f"
-          grep -n 'lan) ipad=' "$f"
-          grep -n '\*) ipad=' "$f"
-          grep -Fq 'lan) ipad=${ipaddr:-"10.0.0.1"}' "$f"
-          grep -Fq '*) ipad=${ipaddr:-"10.0.$((addr_offset++)).1"}' "$f"
-
       # 必须在 git clone 之后恢复缓存，否则非空 zwrt/ 目录会导致 git clone 失败
       - name: Restore ccache & dl cache
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.enable_ccache }}
