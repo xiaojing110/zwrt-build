@@ -42,8 +42,8 @@ certutil -hashfile immortalwrt-zte-zx279133-zte_zxslc-sr1010-max-squashfs-sysupg
 也可以通过 SSH 升级：
 
 ```bash
-scp immortalwrt-zte-zx279133-zte_zxslc-sr1010-max-squashfs-sysupgrade.bin root@192.168.1.1:/tmp/
-ssh root@192.168.1.1
+scp immortalwrt-zte-zx279133-zte_zxslc-sr1010-max-squashfs-sysupgrade.bin root@10.0.0.1:/tmp/
+ssh root@10.0.0.1
 sysupgrade -v /tmp/immortalwrt-zte-zx279133-zte_zxslc-sr1010-max-squashfs-sysupgrade.bin
 ```
 
@@ -53,7 +53,7 @@ sysupgrade -v /tmp/immortalwrt-zte-zx279133-zte_zxslc-sr1010-max-squashfs-sysupg
 sysupgrade -n /tmp/immortalwrt-zte-zx279133-zte_zxslc-sr1010-max-squashfs-sysupgrade.bin
 ```
 
-默认管理地址为 `http://192.168.1.1`。首次登录后请立即设置 root 密码。
+默认管理地址为 `http://10.0.0.1`。首次登录后请立即设置 root 密码。
 
 ## 3. 从 SR1010 双槽版迁移到 Max
 
@@ -75,8 +75,8 @@ SR1010 Max 会把原厂双槽的 `firmware-slot1 + firmware-slot2 + Plugin` 共 
 本仓库用 `.github/workflows/build-sr1010-migration.yml` + `configs/sr1010-max-migration.config`（极简、不带插件）把它重新生成出来。运行该工作流后从 Release `sr1010-transit` 或 artifact 下载 `initramfs-factory.bin`，在**双槽 ZWRT** 上执行：
 
 ```bash
-scp initramfs-factory.bin root@192.168.1.1:/tmp/
-ssh root@192.168.1.1
+scp initramfs-factory.bin root@10.0.0.1:/tmp/
+ssh root@10.0.0.1
 sysupgrade -v /tmp/initramfs-factory.bin     # 写入另一个槽，当前槽/原厂槽不受影响
 ```
 
