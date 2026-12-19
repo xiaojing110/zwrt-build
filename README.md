@@ -77,14 +77,17 @@ MT798x 工作流固定使用 `configs/mt798x-rax3000m.config`，没有配置文�
 
 该工作流只产出一件事：把 Max 的极简 `initramfs.itb` 用 `sr1010-mkfw.py --dummy-rootfs` 打成原厂格式的 `initramfs-factory.bin`（`H_FS_SIZE=4096`）。它**不是**正式固件，只在“双槽 → Max”迁移时用于把设备引导到 Max 设备树，详见 [SR1010 Max 教程第 3 节](docs/flash-sr1010-max.md)。
 
-### 3. 定时自动编译（每天中午 12:00）
+### 3. 定时自动编译
 
-`build-zwrt.yml` 带一个 `schedule`：`cron: "0 4 * * *"`。GitHub 的 cron 固定按 **UTC** 解释，`04:00 UTC` 就是**北京时间 12:00**。
+- `build-zwrt.yml`（SR1010 Max）：`cron: "0 4 * * *"` → 每天**北京时间 12:00**。
+- `build-zwrt-f7005mv3.yml`（F7005MV3）：`cron: "0 0,12 * * *"` → 每天**北京时间 08:00 与 20:00**。
+
+GitHub 的 cron 固定按 **UTC** 解释，`04:00 UTC` 是北京时间 12:00，`00:00 / 12:00 UTC` 是北京时间 08:00 / 20:00。
 
 定时触发时会先跑一个 `check` job 做上游比对，**只有上游有更新才真正编译**：
 
 1. `git ls-remote` 取 `fxfall/ZWRT@next` 当前 HEAD 的前 7 位 sha；
-2. 用 `gh release list` 找到最近一个 `zwrt-*` Release，从 tag（`zwrt-YYYYMMDD-<sha>`）里取出 sha；
+2. 用 `gh release list` 找到最近一个对应机型的 Release（`zwrt-*` 或 `zwrt-f7005mv3-*`），从 tag 尾部取出 sha；
 3. 两者相同 → `build=false`，`build` job 直接跳过（不浪费 Actions 分钟数）；不同或还没有任何 Release → 编译并发 Release。
 
 手动 **Run workflow** 不受该判断影响，永远编译；想强制用上游同一 commit 重编一次，用手动触发即可。
@@ -92,9 +95,9 @@ MT798x 工作流固定使用 `configs/mt798x-rax3000m.config`，没有配置文�
 需要注意几点：
 
 - 定时任务只在**默认分支**上生效，且 GitHub 会对**连续 60 天无提交活动**的仓库自动暂停 schedule；长期不提交时进 Actions 页重新启用即可。
-- 两个 job 共用 `concurrency: zwrt-build`，定时与手动不会同时跑。
+- 各工作流用各自的 concurrency 组，定时与手动不会同时跑。
 - 跳过的原因会写进 run 的 Summary（`upstream` / `last release` / `reason`），不用翻日志。
-- 目前只有“正常固件”工作流带定时；MT798x 与中转包工作流保持手动触发。
+- 目前 SR1010 Max 与 F7005MV3 工作流带定时；MT798x 与中转包工作流保持手动触发。
 
 ### 4. 下载固件
 

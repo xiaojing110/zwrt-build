@@ -15,6 +15,9 @@ on:
         description: "同时编译全部 kmod 模块并打包（适合自建 kmod 源）"
         type: boolean
         default: false
+  schedule:
+    # 每天 UTC 00:00 / 12:00 = 北京时间 08:00 / 20:00
+    - cron: "0 0,12 * * *"
 
 permissions:
   contents: write
@@ -24,7 +27,69 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # 定时触发时先比对上游 fxfall/ZWRT@next 与最近一次 F7005MV3 Release：
+  # 上游没有新提交就跳过编译，只有更新了才构建。
+  # 手动 workflow_dispatch 始终编译。
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      build: ${{ steps.decide.outputs.build }}
+      last_sha: ${{ steps.decide.outputs.last_sha }}
+    steps:
+      - name: Compare upstream HEAD with latest F7005MV3 release
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          upstream=$(git ls-remote https://github.com/fxfall/ZWRT.git refs/heads/next | awk '{print substr($1,1,7)}' || true)
+          echo "upstream next = ${upstream:-<unknown>}"
+
+          last_tag=$(gh release list -R "$GITHUB_REPOSITORY" --limit 50 \
+              --json tagName,createdAt \
+              -q '[.[] | select(.tagName | startswith("zwrt-f7005mv3-"))] | sort_by(.createdAt) | last | .tagName' \
+              2>/dev/null || true)
+          last_sha=""
+          case "${last_tag}" in
+            zwrt-f7005mv3-*) last_sha="${last_tag##*-}" ;;
+            *) last_tag="" ;;
+          esac
+          echo "latest release tag = ${last_tag:-<none>}"
+          echo "latest release sha = ${last_sha:-<none>}"
+
+          if [ "${EVENT}" != "schedule" ]; then
+            reason="manual trigger"
+            build=true
+          elif [ -z "${upstream}" ]; then
+            reason="cannot resolve upstream HEAD, building anyway"
+            build=true
+          elif [ -z "${last_sha}" ]; then
+            reason="no previous F7005MV3 release"
+            build=true
+          elif [ "${last_sha}" = "${upstream}" ]; then
+            reason="upstream unchanged (${upstream})"
+            build=false
+          else
+            reason="upstream updated ${last_sha} -> ${upstream}"
+            build=true
+          fi
+
+          echo "build=${build} (${reason})"
+          echo "build=${build}" >> "$GITHUB_OUTPUT"
+          echo "last_sha=${last_sha}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### F7005MV3 build decision"
+            echo ""
+            echo "- upstream: \`${upstream}\`"
+            echo "- last release: \`${last_tag:-none}\`"
+            echo "- build: **${build}**"
+            echo "- reason: ${reason}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
