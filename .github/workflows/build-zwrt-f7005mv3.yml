@@ -1,0 +1,317 @@
+name: Build ZWRT Firmware (F7005MV3)
+
+on:
+  workflow_dispatch:
+    inputs:
+      config_file:
+        description: "配置文件路径"
+        required: true
+        default: "configs/f7005mv3.config"
+      enable_ccache:
+        description: "启用 ccache + dl 缓存加速（首次建缓存，后续编译大幅提速）"
+        type: boolean
+        default: true
+      all_kmods:
+        description: "同时编译全部 kmod 模块并打包（适合自建 kmod 源）"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: zwrt-f7005mv3-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      CCACHE_COMPILERCHECK: content
+      CCACHE_SLOPPINESS: file_macro,locale,time_macros
+      CCACHE_MAXSIZE: 2G
+
+    steps:
+      - name: Checkout config repo
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/share/swift /opt/ghc /opt/hostedtoolcache \
+            /usr/local/lib/android /usr/local/share/boost /usr/local/graalvm /usr/local/.ghcup \
+            /usr/local/share/powershell /usr/local/lib/node_modules
+          sudo swapoff -a || true
+          sudo rm -f /swapfile /mnt/swapfile || true
+          sudo docker image prune -af || true
+          df -h
+          echo "free after cleanup: $(df -h --output=avail / | tail -n1)"
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler file flex gawk gettext \
+            gcc-multilib g++-multilib git gperf haveged help2man intltool \
+            lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev \
+            libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev \
+            libssl-dev libtool libyaml-dev lld llvm ninja-build p7zip p7zip-full patch \
+            pkgconf python3 python3-pip python3-ply python3-docutils python3-pyelftools \
+            qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo time \
+            uglifyjs upx-ucl unzip wget xmlto xsltproc xxd zlib1g-dev zstd
+
+      - name: Clone fxfall/ZWRT (next)
+        id: zwrt
+        run: |
+          git clone --depth=1 -b next https://github.com/fxfall/ZWRT.git zwrt
+          SHA=$(git -C zwrt rev-parse --short HEAD)
+          DATE=$(TZ='Asia/Shanghai' date +'%Y%m%d')
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "tag=zwrt-f7005mv3-${DATE}-${SHA}" >> "$GITHUB_OUTPUT"
+
+      # 默认后台 LAN IP 改为 10.0.0.1，避免与光猫常见的 192.168.1.1 冲突。
+      - name: Set default LAN IP to 10.0.0.1
+        working-directory: zwrt
+        run: |
+          f=package/base-files/files/bin/config_generate
+          sed -i '/lan) ipad=/s/192\.168\.1\.1/10.0.0.1/' "$f"
+          sed -i '/\*) ipad=/s/192\.168\./10.0./' "$f"
+          grep -n 'lan) ipad=' "$f"
+          grep -n '\*) ipad=' "$f"
+          grep -Fq 'lan) ipad=${ipaddr:-"10.0.0.1"}' "$f"
+          grep -Fq '*) ipad=${ipaddr:-"10.0.$((addr_offset++)).1"}' "$f"
+
+      - name: Restore ccache & dl cache
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.enable_ccache }}
+        uses: actions/cache@v4
+        with:
+          path: |
+            zwrt/.ccache
+            zwrt/dl
+          key: zwrt-f7005mv3-ccache-${{ hashFiles('configs/f7005mv3.config') }}-${{ github.run_id }}
+          restore-keys: |
+            zwrt-f7005mv3-ccache-${{ hashFiles('configs/f7005mv3.config') }}-
+            zwrt-f7005mv3-ccache-
+            zwrt-ccache-
+
+      - name: Add custom package feed (highest priority)
+        working-directory: zwrt
+        run: |
+          # 放在 feeds.conf.default 最前面，优先使用 xiaojing110/package 的最新插件，
+          # 避免 ZWRT 自带 feed 里的旧版 PassWall / mosdns 等覆盖它。
+          {
+            echo 'src-git custom_pkgs https://github.com/xiaojing110/package.git;main'
+            cat feeds.conf.default
+          } > feeds.conf.custom
+          mv feeds.conf.custom feeds.conf.default
+          grep -n 'custom_pkgs' feeds.conf.default
+
+      - name: Update & install feeds
+        working-directory: zwrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          # ZWRT packages feed 里有旧版 mosdns；custom_pkgs 置顶后本应优先使用新版，
+          # 这里再删掉旧源码和可能残留的旧链接，确保只保留 custom_pkgs 的 mosdns。
+          if [ -d feeds/custom_pkgs/mosdns ]; then
+            rm -rf feeds/packages/net/mosdns package/feeds/packages/mosdns
+            echo "removed old mosdns from packages feed"
+          fi
+          for pkg in luci-app-passwall mosdns luci-app-mosdns geo2txt sing-box xray-core; do
+            if ls -d package/feeds/*/"$pkg" >/dev/null 2>&1; then
+              echo "OK   $pkg -> $(ls -d package/feeds/*/"$pkg" | tr '\n' ' ')"
+            else
+              echo "::warning::$pkg not found in installed feeds"
+            fi
+          done
+          if [ -d package/feeds/custom_pkgs/mosdns ]; then
+            grep -m1 '^PKG_VERSION:=' package/feeds/custom_pkgs/mosdns/Makefile || true
+          fi
+
+      # 丢弃上次恢复的 Go 模块缓存，避免 stale 缓存导致 Go 包编译失败
+      - name: Reset Go module cache
+        run: rm -rf zwrt/dl/go-mod-cache
+
+      - name: Apply F7005MV3 config
+        working-directory: zwrt
+        env:
+          CONFIG_FILE: ${{ inputs.config_file || 'configs/f7005mv3.config' }}
+          ENABLE_CCACHE: ${{ github.event_name != 'workflow_dispatch' || inputs.enable_ccache }}
+          ALL_KMODS: ${{ inputs.all_kmods || false }}
+        run: |
+          cp "$GITHUB_WORKSPACE/$CONFIG_FILE" .config
+          if [ "${ENABLE_CCACHE}" = "true" ]; then
+            printf '\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> .config
+          fi
+          if [ "${ALL_KMODS}" = "true" ]; then
+            echo "CONFIG_ALL_KMODS=y" >> .config
+          fi
+          make defconfig
+
+          grep -q '^CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7005mv3=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-app-passwall=y$' .config
+          grep -q '^CONFIG_PACKAGE_mosdns=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-app-mosdns=y$' .config
+          echo "Confirmed: zte_f7005mv3 + luci-app-passwall + mosdns"
+
+      # ZWRT 默认 Go 是 1.26.x，而新版 xray-core / sing-box 要求 Go >= 1.27，
+      # 统一切换到 feeds 自带的 golang1.27。
+      - name: Patch Go packages to use Go 1.27
+        working-directory: zwrt
+        run: |
+          if [ ! -d package/feeds/packages/golang1.27 ]; then
+            if [ -d feeds/packages/lang/golang/golang1.27 ]; then
+              mkdir -p package/feeds/packages
+              ln -sfn ../../../feeds/packages/lang/golang/golang1.27 package/feeds/packages/golang1.27
+              echo "linked golang1.27 into package/feeds/packages"
+            else
+              echo "::warning::golang1.27 not present in feeds; Go packages may fail with 'requires go >= 1.27'"
+            fi
+          fi
+
+          patched=0
+          while IFS= read -r f; do
+            sed -i -E 's|^PKG_BUILD_DEPENDS:[[:space:]]*=[[:space:]]*golang/host[[:space:]]*$|PKG_BUILD_DEPENDS:=golang1.27/host|' "$f"
+            echo "patched $f"
+            patched=$((patched + 1))
+          done < <(grep -rlE --include=Makefile '^PKG_BUILD_DEPENDS:[[:space:]]*=[[:space:]]*golang/host[[:space:]]*$' feeds/ 2>/dev/null)
+          echo "total patched: ${patched}"
+          if [ "${patched}" -eq 0 ]; then
+            echo "::warning::no 'PKG_BUILD_DEPENDS:=golang/host' found under feeds/"
+          fi
+
+      - name: Download sources
+        working-directory: zwrt
+        run: |
+          make download -j$(nproc)
+          find dl -maxdepth 1 -type f -size -1024c -exec rm -f {} \;
+
+      - name: Build firmware
+        working-directory: zwrt
+        env:
+          ENABLE_CCACHE: ${{ github.event_name != 'workflow_dispatch' || inputs.enable_ccache }}
+        run: |
+          set -o pipefail
+          if [ "${ENABLE_CCACHE}" = "true" ]; then
+            CCACHE_DIR="$PWD/.ccache" ccache -z || true
+          fi
+
+          df -h || true
+
+          if ! make -j"$(nproc)" 2>&1 | tee /tmp/build-parallel.log; then
+            echo "::error title=Parallel build failed::retrying with make -j1 V=s"
+            echo "===== parallel build error context ====="
+            grep -nE '(\*\*\*|ERROR:|Error [0-9]|No space left|missing dependencies|cannot find|fatal error|undefined reference)' \
+              /tmp/build-parallel.log | tail -n 40 || true
+
+            if ! make -j1 V=s 2>&1 | tee /tmp/build-single.log; then
+              echo "::error title=Single-threaded build failed::see error context below and the uploaded log artifact"
+              echo "===== single-threaded build error context ====="
+              grep -nE '(\*\*\*|ERROR:|Error [0-9]|No space left|missing dependencies|cannot find|fatal error|undefined reference)' \
+                /tmp/build-single.log | tail -n 60 || true
+              echo "===== last 120 lines ====="
+              tail -n 120 /tmp/build-single.log || true
+              df -h || true
+              exit 1
+            fi
+          fi
+
+          if [ "${ENABLE_CCACHE}" = "true" ]; then
+            echo "===== ccache 命中率统计 ====="
+            CCACHE_DIR="$PWD/.ccache" ccache -s || true
+          fi
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zwrt-f7005mv3-build-logs
+          path: /tmp/build-*.log
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Keep Go module cache out of CI cache
+        if: always()
+        run: rm -rf zwrt/dl/go-mod-cache
+
+      - name: Collect artifacts
+        env:
+          ALL_KMODS: ${{ inputs.all_kmods || false }}
+        run: |
+          mkdir -p release
+          find zwrt/bin/targets/zte/zx279133 -maxdepth 1 -type f -exec cp -v {} release/ \;
+          if [ "${ALL_KMODS}" = "true" ] && [ -d zwrt/bin/targets/zte/zx279133/packages ]; then
+            tar -C zwrt/bin/targets/zte/zx279133 -cf - packages | zstd -T0 -9 -o release/zwrt-kmods-packages.tar.zst
+          fi
+          ls -lh release/
+
+      - name: Generate release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CUR_SHA: ${{ steps.zwrt.outputs.sha }}
+        run: |
+          set -euo pipefail
+          UPSTREAM=fxfall/ZWRT
+          BRANCH=next
+          notes=release-notes.md
+
+          last_tag=$(gh release list -R "$GITHUB_REPOSITORY" --limit 50 \
+              --json tagName,createdAt \
+              -q '[.[] | select(.tagName | startswith("zwrt-f7005mv3-"))] | sort_by(.createdAt) | last | .tagName' \
+              2>/dev/null || true)
+          prev_sha=""
+          case "${last_tag}" in
+            zwrt-f7005mv3-*) prev_sha="${last_tag##*-}" ;;
+          esac
+          echo "latest release tag = ${last_tag:-<none>} (prev sha: ${prev_sha:-<none>})"
+
+          {
+            echo "- Source: \`${UPSTREAM}@${BRANCH}\` (\`${CUR_SHA}\`)"
+            echo "- Target: \`zte_f7005mv3\` (ZTE ZXHN F7005MV3)"
+            echo "- Config: \`${{ inputs.config_file || 'configs/f7005mv3.config' }}\`"
+            echo "- Plugins: PassWall、sing-box、xray-core、mosdns（第三方包源 \`xiaojing110/package\`）"
+            echo "- 后台地址: http://10.0.0.1 （默认无密码，首次登录后请立即设置 root 密码）"
+            echo ""
+            echo "## 更新说明"
+            echo ""
+          } > "$notes"
+
+          if [ -z "${prev_sha}" ]; then
+            {
+              echo "- 首次发布，没有历史 Release 可比对。"
+              echo "- 当前上游提交: [\`${CUR_SHA}\`](https://github.com/${UPSTREAM}/commit/${CUR_SHA})"
+            } >> "$notes"
+          else
+            old_full=$(gh api "repos/${UPSTREAM}/commits/${prev_sha}" --jq .sha 2>/dev/null || true)
+            new_full=$(gh api "repos/${UPSTREAM}/commits/${CUR_SHA}" --jq .sha 2>/dev/null || true)
+            if [ -n "${old_full}" ] && [ -n "${new_full}" ]; then
+              if gh api "repos/${UPSTREAM}/compare/${old_full}...${new_full}" \
+                  --jq '.commits[] | "- " + (.commit.message | split("\n")[0])' > /tmp/changelog.md 2>/dev/null; then
+                if [ -s /tmp/changelog.md ]; then
+                  echo "自上次发布（\`${prev_sha}\`）以来的上游提交：" >> "$notes"
+                  echo "" >> "$notes"
+                  cat /tmp/changelog.md >> "$notes"
+                else
+                  echo "- 与上次发布（\`${prev_sha}\`）相比，上游没有新的提交。" >> "$notes"
+                fi
+                echo "" >> "$notes"
+                echo "完整对比: https://github.com/${UPSTREAM}/compare/${old_full}...${new_full}" >> "$notes"
+              else
+                echo "- 无法通过 GitHub API 获取 \`${prev_sha}...${CUR_SHA}\` 的提交对比（上游历史可能已变基或 API 限流）。" >> "$notes"
+                echo "- 完整对比: https://github.com/${UPSTREAM}/compare/${prev_sha}...${CUR_SHA}" >> "$notes"
+              fi
+            else
+              echo "- 无法解析上次发布对应的上游提交（\`${prev_sha}\`），本次直接构建 \`${CUR_SHA}\`。" >> "$notes"
+            fi
+          fi
+          echo "----- release notes -----"
+          cat "$notes"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.zwrt.outputs.tag }}
+          name: "ZWRT F7005MV3 ${{ steps.zwrt.outputs.tag }}"
+          body_path: release-notes.md
+          files: release/*
