@@ -172,10 +172,30 @@ jobs:
           mv feeds.conf.custom feeds.conf.default
           grep -n 'custom_pkgs' feeds.conf.default
 
-      - name: Update & install feeds
+      - name: Update feeds
         working-directory: zwrt
         run: |
           ./scripts/feeds update -a
+
+      # ZWRT 锁定的 packages feed 里 rust 是 1.96.0，会尝试下载已失效的
+      # rust-dev / ci-llvm 产物（404）。改用 OpenWrt 官方 packages 的
+      # lang/rust（1.96.1，已设置 download-ci-llvm=false）。
+      - name: Use OpenWrt official rust 1.96.1
+        working-directory: zwrt
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          git clone --depth=1 --filter=blob:none --sparse https://github.com/openwrt/packages.git "$tmp/packages"
+          git -C "$tmp/packages" sparse-checkout set lang/rust
+          rm -rf feeds/packages/lang/rust
+          cp -a "$tmp/packages/lang/rust" feeds/packages/lang/rust
+          rm -rf "$tmp"
+          grep -m1 '^PKG_VERSION:=' feeds/packages/lang/rust/Makefile
+          grep -n 'download-ci-llvm' feeds/packages/lang/rust/Makefile
+
+      - name: Install feeds
+        working-directory: zwrt
+        run: |
           ./scripts/feeds install -a
           # ZWRT packages feed 里有旧版 mosdns；custom_pkgs 置顶后本应优先使用新版，
           # 这里再删掉旧源码和可能残留的旧链接，确保只保留 custom_pkgs 的 mosdns。
