@@ -7,6 +7,7 @@
 | **ZTE ZXSLC SR1010 Max**（`zte_zxslc-sr1010-max`） | `fxfall/ZWRT`，`next` 分支 | `configs/my.config` | `build-zwrt.yml` / **Build ZWRT Firmware** | `zwrt-YYYYMMDD-<sha>` |
 | **ZTE ZXHN F7005MV3**（`zte_f7005mv3`） | `fxfall/ZWRT`，`next` 分支 | `configs/f7005mv3.config` | `build-zwrt-f7005mv3.yml` / **Build ZWRT Firmware (F7005MV3)** | `zwrt-f7005mv3-YYYYMMDD-<sha>` |
 | **CMCC RAX3000M**（`cmcc_rax3000m`，eMMC / NAND，DDR4） | `chasey-dev/immortalwrt-mt798x-rebase`，`25.12` 分支 | `configs/mt798x-rax3000m.config` | `build-mt798x.yml` / **Build MT798x Firmware (RAX3000M)** | `mt798x-25.12-YYYYMMDD-<sha>` |
+| **测试798X-rax3000m**（CMCC RAX3000M） | `xiaojing110/immortalwrt-mt798x-rebase`，`25.12` 分支 | `configs/mt798x-rax3000m.config` | `build-test798x-rax3000m.yml` / **测试798X-rax3000m** | `test798x-rax3000m-YYYYMMDD-<sha>` |
 | **SR1010 双槽 → Max 中转包** | 同 ZWRT | `configs/sr1010-max-migration.config`（极简，无插件） | `build-sr1010-migration.yml` / **Build SR1010 Transition Package** | `sr1010-transit` |
 
 第三方软件源只用一个：`custom_pkgs` = [xiaojing110/package](https://github.com/xiaojing110/package)，它完整收录 PassWall 生态且版本较新（`luci-app-passwall` 26.12.13、`sing-box` 1.15.0-beta.1、`xray-core` 26.11.9、`mosdns` 5.3.4 + `luci-app-mosdns` 1.7.15 等）。`custom_pkgs` 没有的通用包（`haproxy`、`shadow-tls`、`unzip`、`lua`、`lyaml`）仍由 ZWRT 自带 feed 提供。各工作流都把 `custom_pkgs` 放在 `feeds.conf.default` **最前面**，同名包优先使用该仓库的最新版本，其余包回落到 ImmortalWrt / ZWRT 自带 feed。
@@ -26,6 +27,7 @@
 │   ├── build-zwrt.yml                 # ZWRT 编译与发布
 │   ├── build-zwrt-f7005mv3.yml        # ZWRT F7005MV3 编译与发布
 │   ├── build-mt798x.yml               # ImmortalWrt MT798x 编译与发布
+│   ├── build-test798x-rax3000m.yml    # 测试798X-rax3000m（xiaojing110 MT798x 仓库）
 │   └── build-sr1010-migration.yml     # 双槽 → Max 的 initramfs-factory.bin 中转包
 └── docs/
     ├── flash-sr1010-max.md            # SR1010 Max 刷机/升级教程
