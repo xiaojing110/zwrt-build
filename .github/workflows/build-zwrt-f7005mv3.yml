@@ -185,8 +185,15 @@ jobs:
         run: |
           set -euo pipefail
           tmp=$(mktemp -d)
-          git clone --depth=1 --filter=blob:none --sparse https://github.com/openwrt/packages.git "$tmp/packages"
+          # rust 包只在 OpenWrt packages 的 openwrt-25.12 分支上（master 已无 lang/rust）
+          git clone --depth=1 --branch openwrt-25.12 --filter=blob:none --sparse \
+            https://github.com/openwrt/packages.git "$tmp/packages"
           git -C "$tmp/packages" sparse-checkout set lang/rust
+          if [ ! -d "$tmp/packages/lang/rust" ]; then
+            echo "::error::openwrt/packages openwrt-25.12 分支中未找到 lang/rust"
+            ls -la "$tmp/packages" || true
+            exit 1
+          fi
           rm -rf feeds/packages/lang/rust
           cp -a "$tmp/packages/lang/rust" feeds/packages/lang/rust
           rm -rf "$tmp"
