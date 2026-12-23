@@ -7,6 +7,9 @@
 | **ZTE ZXSLC SR1010 Max**（`zte_zxslc-sr1010-max`） | `fxfall/ZWRT`，`next` 分支 | `configs/my.config` | `build-zwrt.yml` / **Build ZWRT Firmware** | `zwrt-YYYYMMDD-<sha>` |
 | **ZTE ZXHN F7005MV3**（`zte_f7005mv3`） | `fxfall/ZWRT`，`next` 分支 | `configs/f7005mv3.config` | `build-zwrt-f7005mv3.yml` / **Build ZWRT Firmware (F7005MV3)** | `zwrt-f7005mv3-YYYYMMDD-<sha>` |
 | **ZTE ZXHN G7615**（`zte_g7615`） | `fxfall/ZWRT`，`next` 分支 | `configs/g7615.config` | `build-zwrt-g7615.yml` / **Build ZWRT Firmware (G7615)** | `zwrt-g7615-YYYYMMDD-<sha>` |
+| **ZTE ZXEN G100L-17N5**（`zte_g100l-17n5`） | `xiaojing110/ZWRT`，`next` 分支 | `configs/g100l-17n5.config` | `build-zwrt-g100l-17n5.yml` / **Build ZWRT Firmware (G100L-17N5)** | `zwrt-g100l-17n5-YYYYMMDD-<sha>` |
+| **ZTE ZXEN G100L-17N5**（原作者源） | `fxfall/ZWRT`，`next` 分支（缺板级文件自动兜底） | `configs/g100l-17n5.config` | `build-zwrt-g100l-17n5-upstream.yml` / **Build ZWRT Firmware (G100L-17N5, fxfall upstream)** | `zwrt-g100l-17n5-upstream-YYYYMMDD-<sha>` |
+| **ZTE ZXEN G100L-17N5（最小编译）** | `fxfall/ZWRT`，`next` 分支（缺板级文件自动兜底） | `configs/g100l-17n5-min.config` | `build-zwrt-g100l-17n5-min.yml` / **Build ZWRT Firmware (G100L-17N5, minimal)** | `zwrt-g100l-17n5-min-YYYYMMDD-<sha>` |
 | **CMCC RAX3000M**（`cmcc_rax3000m`，eMMC / NAND，DDR4） | `chasey-dev/immortalwrt-mt798x-rebase`，`25.12` 分支 | `configs/mt798x-rax3000m.config` | `build-mt798x.yml` / **Build MT798x Firmware (RAX3000M)** | `mt798x-25.12-YYYYMMDD-<sha>` |
 | **测试798X-rax3000m**（CMCC RAX3000M） | `xiaojing110/immortalwrt-mt798x-rebase`，`25.12` 分支 | `configs/mt798x-rax3000m.config` | `build-test798x-rax3000m.yml` / **测试798X-rax3000m** | `test798x-rax3000m-YYYYMMDD-<sha>` |
 | **SR1010 双槽 → Max 中转包** | 同 ZWRT | `configs/sr1010-max-migration.config`（极简，无插件） | `build-sr1010-migration.yml` / **Build SR1010 Transition Package** | `sr1010-transit` |
@@ -23,17 +26,27 @@
 │   ├── my.config                      # ZTE ZXSLC SR1010 Max（ZWRT，含 PassWall）
 │   ├── f7005mv3.config                # ZTE ZXHN F7005MV3（ZWRT，含 PassWall + mosdns）
 │   ├── g7615.config                   # ZTE ZXHN G7615（ZWRT，含 PassWall + mosdns）
+│   ├── g100l-17n5.config              # ZTE ZXEN G100L-17N5（ZWRT，含 PassWall + mosdns）
+│   ├── g100l-17n5-min.config          # ZTE ZXEN G100L-17N5 最小编译（仅系统 + Wi-Fi 7）
 │   ├── sr1010-max-migration.config    # 双槽 → Max 中转包专用（极简，仅 initramfs）
 │   └── mt798x-rax3000m.config         # CMCC RAX3000M（基于 Y:\.config，另加 mosdns）
+├── boards/
+│   └── g100l-17n5/                    # G100L-17N5 板级兜底副本（源仓库缺失时复制）
+│       ├── zx279133-zte-g100l-17n5.dts
+│       └── zte_g100l-17n5.mk
 ├── .github/workflows/
 │   ├── build-zwrt.yml                 # ZWRT 编译与发布
 │   ├── build-zwrt-f7005mv3.yml        # ZWRT F7005MV3 编译与发布
 │   ├── build-zwrt-g7615.yml           # ZWRT G7615 编译与发布
+│   ├── build-zwrt-g100l-17n5.yml      # ZWRT G100L-17N5 编译与发布（xiaojing110 源）
+│   ├── build-zwrt-g100l-17n5-upstream.yml # ZWRT G100L-17N5 编译与发布（fxfall 原作者源）
+│   ├── build-zwrt-g100l-17n5-min.yml  # ZWRT G100L-17N5 最小编译（fxfall 源 + 保留 Wi-Fi）
 │   ├── build-mt798x.yml               # ImmortalWrt MT798x 编译与发布
 │   ├── build-test798x-rax3000m.yml    # 测试798X-rax3000m（xiaojing110 MT798x 仓库）
 │   └── build-sr1010-migration.yml     # 双槽 → Max 的 initramfs-factory.bin 中转包
 └── docs/
     ├── flash-sr1010-max.md            # SR1010 Max 刷机/升级教程
+    ├── flash-g100l-17n5.md            # G100L-17N5 TTL + TFTP 刷机教程
     └── flash-rax3000m.md              # RAX3000M 刷机/恢复教程
 ```
 
@@ -145,7 +158,7 @@ GitHub 的 cron 固定按 **UTC** 解释，`04:00 UTC` 是北京时间 12:00，`
 
 ### 6. 编译缓存与耗时
 
-- 各工作流使用各自的缓存前缀：SR1010 Max 用 `zwrt-ccache-*`，F7005MV3 用 `zwrt-f7005mv3-ccache-*`，G7615 用 `zwrt-g7615-ccache-*`，中转包用 `zwrt-transit-*`；MT798x 工作流使用 `mt798x-ccache-*` / `mt798x-test-ccache-*`。缓存内容包括 `.ccache` 和 `dl`。
+- 各工作流使用各自的缓存前缀：SR1010 Max 用 `zwrt-ccache-*`，F7005MV3 用 `zwrt-f7005mv3-ccache-*`，G7615 用 `zwrt-g7615-ccache-*`，G100L-17N5 三个工作流共用 `zwrt-g100l-17n5-ccache-*`，中转包用 `zwrt-transit-*`；MT798x 工作流使用 `mt798x-ccache-*` / `mt798x-test-ccache-*`。缓存内容包括 `.ccache` 和 `dl`。
 - 各工作流使用各自的 `concurrency` 并发组，互不影响。
 - 首次编译未命中缓存通常需要约 45–90 分钟，后续命中缓存会明显加快。工作流超时设置为 300 分钟。
 - 缓存容量上限设置为 2G，避免占满 GitHub 仓库的 10 GB 缓存总额。需要排查问题时，可用 `enable_ccache=false` 关闭缓存；
@@ -154,9 +167,12 @@ GitHub 的 cron 固定按 **UTC** 解释，`04:00 UTC` 是北京时间 12:00，`
 ## 刷机教程
 
 - [ZTE ZXSLC SR1010 Max 刷机与升级](docs/flash-sr1010-max.md)
+- [ZTE ZXEN G100L-17N5 TTL + TFTP 刷机教程](docs/flash-g100l-17n5.md)
 - [CMCC RAX3000M 刷机与恢复](docs/flash-rax3000m.md)
 
 刷机前请务必阅读对应教程。几个最重要的安全红线：
+
+- G100L-17N5 当前 `IMAGES :=` 只产出 `initramfs.itb`，仅做 TTL + TFTP 内存引导，不写 Flash；内核槽在 `0x4700000`（`0x560000` 窗口），`ubi` 在 `0x4c60000`，不要套用 G7615/F7005 的偏移，且 `mtd1..mtd6` 只读分区严禁擦写。
 
 - SR1010 Max 是合并后的单槽布局，从 SR1010 双槽版切换到 Max 是单向操作，切换前必须完整备份原厂只读分区和双槽 MTD 分区。
 - SR1010 Max 固件只能用于 `zte_zxslc-sr1010-max`，不要用于标准 SR1010 双槽版。
