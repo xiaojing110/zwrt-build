@@ -135,6 +135,49 @@ jobs:
           echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
           echo "tag=zwrt-g7615-${DATE}-${SHA}" >> "$GITHUB_OUTPUT"
 
+      # 临时回退方案（对应上游 issue #348 的稳定基线 R54）：
+      # 保留当前 next 的 Kconfig / Makefile / MT7916 quirks，仅把 242 PCIe
+      # 驱动替换为 R47 OEM 4.19 对齐版本（ZX279132 host_init 早返回、
+      # 不写 CSR_INT_EN0..4，使用 OEM start_link）。
+      - name: Apply G7615 R54 PCIe rollback
+        working-directory: zwrt
+        run: |
+          curl -fsSL --retry 3 -o /tmp/r47-242.patch \
+            https://raw.githubusercontent.com/wangbowen0326-hub/ZWRT/g7615-v1-r47-final/target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          up_path = Path('target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch')
+          r47_path = Path('/tmp/r47-242.patch')
+          up = up_path.read_text(encoding='utf-8', errors='replace')
+          r47 = r47_path.read_text(encoding='utf-8', errors='replace')
+
+          m = re.search(
+              r'^--- /dev/null\n\+\+\+ b/drivers/pci/controller/dwc/pcie-zx279133\.c\n.*',
+              r47,
+              re.S | re.M,
+          )
+          if not m:
+              raise SystemExit('R47 pcie-zx279133.c section not found')
+          r47_sec = m.group(0).rstrip('\n')
+
+          start_marker = '--- /dev/null\n+++ b/drivers/pci/controller/dwc/pcie-zx279133.c\n'
+          start = up.find(start_marker)
+          if start < 0:
+              raise SystemExit('upstream pcie-zx279133.c section not found')
+          end = up.find('\n--- a/drivers/pci/quirks.c', start)
+          if end < 0:
+              raise SystemExit('upstream quirks.c section not found')
+
+          new_patch = up[:start] + r47_sec + '\n' + up[end:]
+          up_path.write_text(new_patch, encoding='utf-8')
+          print('R54 PCIe patch merged:', len(new_patch), 'bytes')
+          PY
+          grep -q '^+#define ZX132_PCIE2_CSR_PHYS' target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch
+          grep -q 'drivers/pci/quirks.c' target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch
+          echo "R54 PCIe rollback applied"
+
       # 默认后台 LAN IP 改为 10.0.0.1，避免与光猫常见的 192.168.1.1 冲突。
       - name: Set default LAN IP to 10.0.0.1
         working-directory: zwrt
@@ -363,6 +406,7 @@ jobs:
             echo "- Target: \`zte_g7615\` (ZTE ZXHN G7615)"
             echo "- Config: \`${{ inputs.config_file || 'configs/g7615.config' }}\`"
             echo "- Plugins: PassWall、sing-box、xray-core、mosdns（第三方包源 \`xiaojing110/package\`）"
+            echo "- PCIe: R54 回退（R47 OEM 对齐 242 驱动，保留 next 的 MT7916 quirks）"
             echo "- 后台地址: http://10.0.0.1 （默认无密码，首次登录后请立即设置 root 密码）"
             echo ""
             echo "## 更新说明"

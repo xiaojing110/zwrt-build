@@ -73,6 +73,8 @@
 | `enable_ccache` | `true` | 启用 ccache 和 `dl` 缓存 |
 | `all_kmods` | `false` | 需要自建 kmod 软件源时可设为 `true` |
 
+> G7615 工作流当前包含上游 issue #348 的临时回退方案（R54）：保留 `next` 的 Kconfig / Makefile / MT7916 quirks，仅把 `242-pci-zx279133-pcie.patch` 中的 `pcie-zx279133.c` 驱动替换为 R47 OEM 4.19 对齐版本（ZX279132 `host_init` 早返回、不写 `CSR_INT_EN0..4`，使用 OEM `start_link`）。
+
 **CMCC RAX3000M（ImmortalWrt MT798x）**
 
 | 输入项 | 建议值 | 说明 |
