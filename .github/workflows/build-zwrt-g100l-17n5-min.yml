@@ -386,7 +386,7 @@ jobs:
             echo "- Config: \`${{ inputs.config_file || 'configs/g100l-17n5-min.config' }}\`"
             echo "- 最小编译：仅系统 + Wi-Fi 7（MT7993），不含 PassWall/mosdns"
             echo "- 后台地址: http://10.0.0.1 （默认无密码，首次登录后请立即设置 root 密码）"
-            echo "- 产物: 首版仅 \`*-initramfs.itb\`（U-Boot TFTP 内存引导，不写 Flash）"
+            echo "- 产物: \`*-initramfs.itb\`（TFTP 内存引导）+ \`*-squashfs-sysupgrade.bin\`（持久化刷写，首次需改 U-Boot bootcmd）"
             echo ""
             echo "## 更新说明"
             echo ""

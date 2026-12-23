@@ -18,6 +18,13 @@
 
 `configs/my.config`、`configs/f7005mv3.config`、`configs/g7615.config` 与 `configs/mt798x-rax3000m.config` 目前都启用了 **mosdns**（`mosdns` + `luci-app-mosdns` + 中文包 + `geo2txt` / `v2ray-geoip` / `v2ray-geosite` 依赖）。mosdns 默认监听 5335，与 PassWall 的 `chinadns-ng` / `smartdns` 不冲突。
 
+## 本次更新（G100L-17N5）
+
+- 新增完整持久化镜像 `*-squashfs-sysupgrade.bin`：`KERNEL_SIZE := 16384k`，`kernel` 16 MiB @`0x4700000`、`ubi` 169 MiB @`0x5700000`（合并原 `rootfs2`+`osgi1`+`osgi2`+`plugin_data`），`IMAGES` 恢复默认
+- 修复 `lan5`（SMAC3 / hw port 4）：PHY 改为实际硬件 **ZX279051 @ MDIO0 PHY 0xd**，`phy-mode = "2500base-x"`；`&mdio1` 保持 `disabled`，消除 `_phy_start_aneg -22` / `_phy_state_machine` 告警
+- 首次持久化刷写需在 U-Boot 一次性设置：`setenv bootcmd 'mtd read kernel2 0x88000000 0 0x1000000; bootm 0x88000000#config-1'` + `saveenv`
+- 刷机文档更新：新增 sysupgrade 刷写步骤、免拆升级、回原厂步骤（`backup-full` + 原布局 initramfs），见 [G100L-17N5 刷机教程](docs/flash-g100l-17n5.md)
+
 ## 目录结构
 
 ```text
@@ -172,7 +179,7 @@ GitHub 的 cron 固定按 **UTC** 解释，`04:00 UTC` 是北京时间 12:00，`
 
 刷机前请务必阅读对应教程。几个最重要的安全红线：
 
-- G100L-17N5 当前 `IMAGES :=` 只产出 `initramfs.itb`，仅做 TTL + TFTP 内存引导，不写 Flash；内核槽在 `0x4700000`（`0x560000` 窗口），`ubi` 在 `0x4c60000`，不要套用 G7615/F7005 的偏移，且 `mtd1..mtd6` 只读分区严禁擦写。
+- G100L-17N5 现同时产出 `initramfs.itb`（TFTP 内存引导）与 `squashfs-sysupgrade.bin`（持久化刷写）；持久化布局为 `kernel` 16 MiB @`0x4700000` + `ubi` 169 MiB @`0x5700000`，首次刷写需在 U-Boot 改 `bootcmd` 为 `mtd read kernel2 0x88000000 0 0x1000000; bootm 0x88000000#config-1`；`mtd0..mtd5` 与槽 A 不写，刷前必须完成 `backup-full` 备份。
 
 - SR1010 Max 是合并后的单槽布局，从 SR1010 双槽版切换到 Max 是单向操作，切换前必须完整备份原厂只读分区和双槽 MTD 分区。
 - SR1010 Max 固件只能用于 `zte_zxslc-sr1010-max`，不要用于标准 SR1010 双槽版。
