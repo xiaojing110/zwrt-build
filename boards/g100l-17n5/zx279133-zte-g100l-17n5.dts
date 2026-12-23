@@ -124,6 +124,12 @@
 		scl-gpios = <&gpio1 9 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
 		sda-gpios = <&gpio1 10 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
 		i2c-gpio,delay-us = <5>;
+		/*
+		 * p4-6/p4-7 (gpio1.9/10) are muxed to lan_led by stock firmware;
+		 * force them to GPIO so the bit-bang bus reaches the expander.
+		 */
+		pinctrl-names = "default";
+		pinctrl-0 = <&pca9535_i2c_pins>;
 
 		pca9535_0: gpio@21 {
 			compatible = "nxp,pca9535";
@@ -286,6 +292,12 @@
 &pinctrl {
 	fttr_i2c_pins: fttr-i2c-pins {
 		pins = "p0-8", "p0-9";
+		function = "gpio";
+	};
+
+	/* LED expander I2C (gpio1.9 SCL / gpio1.10 SDA) on p4-6 / p4-7. */
+	pca9535_i2c_pins: pca9535-i2c-pins {
+		pins = "p4-6", "p4-7";
 		function = "gpio";
 	};
 };
