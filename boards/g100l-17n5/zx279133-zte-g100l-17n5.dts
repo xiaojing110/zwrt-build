@@ -448,9 +448,12 @@
 	 * Port 4 (hw port 4 / SMAC3, lan5): ZX279051 2.5G PHY at MDIO0 0xd.
 	 * Stock mdio scan: "PHY addr=13 ID=84b9:5032" (ZX279051 2.5G PHY);
 	 * stock drives it as XFI_CAB 2500Mbps (SGMII / 2500base-x auto-rate).
+	 * Use c22 like phy10/11/12: ZX279051 does not implement the standard
+	 * C45 Devices-In-Package registers (it only exposes 0x84b9 at MMD7),
+	 * so a c45 node fails enumeration and the ge-ports probe loops.
 	 */
 	phy13: ethernet-phy@d {
-		compatible = "ethernet-phy-ieee802.3-c45";
+		compatible = "ethernet-phy-ieee802.3-c22";
 		reg = <0xd>;
 	};
 };
