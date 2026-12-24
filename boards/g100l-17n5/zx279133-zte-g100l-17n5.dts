@@ -66,10 +66,6 @@
 	aliases {
 		/* GN28L95 sits on hardware I2C0; zte-pon-tools follows this alias. */
 		i2c0 = &i2c0;
-		led-boot = &led_sys_green;
-		led-failsafe = &led_sys_red;
-		led-running = &led_power;
-		led-upgrade = &led_sys_green;
 	};
 
 	/* cmdline mem=1024M: 1 GiB DDR @ 0x80000000. */
@@ -117,145 +113,51 @@
 		pinctrl-0 = <&fttr_i2c_pins>;
 	};
 
-	i2c_pca9535: i2c-pca9535 {
-		compatible = "i2c-gpio";
-		#address-cells = <1>;
-		#size-cells = <0>;
-		scl-gpios = <&gpio1 9 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
-		sda-gpios = <&gpio1 10 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
-		i2c-gpio,delay-us = <5>;
-		/*
-		 * p4-6/p4-7 (gpio1.9/10) are muxed to lan_led by stock firmware;
-		 * force them to GPIO so the bit-bang bus reaches the expander.
-		 */
-		pinctrl-names = "default";
-		pinctrl-0 = <&pca9535_i2c_pins>;
-
-		pca9535_0: gpio@21 {
-			compatible = "nxp,pca9535";
-			reg = <0x21>;
-			gpio-controller;
-			#gpio-cells = <2>;
-		};
-
-		/*
-		 * Holds the MT7993 power rails and WLAN_RESET, already driven by
-		 * U-Boot. Keep it disabled so Linux never glitches Wi-Fi power
-		 * while probing the expander.
-		 */
-		pca9535_1: gpio@22 {
-			compatible = "nxp,pca9535";
-			reg = <0x22>;
-			gpio-controller;
-			#gpio-cells = <2>;
-			status = "disabled";
-		};
-	};
-
 	gpio-leds {
 		compatible = "gpio-leds";
 
-		led_power: led-power {
-			color = <LED_COLOR_ID_GREEN>;
-			function = LED_FUNCTION_POWER;
-			gpios = <&pca9535_0 0 GPIO_ACTIVE_LOW>;
-			default-state = "on";
+		led_usb: led-usb {
+			label = "green:usb";
+			gpios = <&gpio1 5 GPIO_ACTIVE_HIGH>;
 		};
 
-		led_pon: led-pon {
-			label = "green:pon";
-			color = <LED_COLOR_ID_GREEN>;
-			function = LED_FUNCTION_WAN;
-			gpios = <&pca9535_0 1 GPIO_ACTIVE_LOW>;
-		};
-
-		led_los: led-los {
-			label = "red:los";
-			color = <LED_COLOR_ID_RED>;
-			function = LED_FUNCTION_FAULT;
-			gpios = <&pca9535_0 2 GPIO_ACTIVE_LOW>;
-		};
-
-		led_fttr: led-fttr {
-			label = "green:fttr";
-			color = <LED_COLOR_ID_GREEN>;
-			function = LED_FUNCTION_WAN;
-			gpios = <&pca9535_0 3 GPIO_ACTIVE_LOW>;
-			default-state = "off";
-		};
-
-		led_vpn: led-vpn {
-			label = "green:vpn";
-			color = <LED_COLOR_ID_GREEN>;
-			function = LED_FUNCTION_STATUS;
-			gpios = <&pca9535_0 4 GPIO_ACTIVE_LOW>;
-			default-state = "off";
+		led_wps: led-wps {
+			label = "green:wps";
+			gpios = <&gpio1 8 GPIO_ACTIVE_HIGH>;
 		};
 
 		led_wlan: led-wlan {
 			label = "green:wlan";
-			color = <LED_COLOR_ID_GREEN>;
-			function = LED_FUNCTION_WLAN;
-			gpios = <&pca9535_0 5 GPIO_ACTIVE_LOW>;
+			gpios = <&gpio1 9 GPIO_ACTIVE_HIGH>;
 			linux,default-trigger = "phy0radio";
-		};
-
-		led_sys_green: led-sys-green {
-			color = <LED_COLOR_ID_GREEN>;
-			function = LED_FUNCTION_STATUS;
-			gpios = <&pca9535_0 6 GPIO_ACTIVE_LOW>;
-		};
-
-		led_sys_red: led-sys-red {
-			color = <LED_COLOR_ID_RED>;
-			function = LED_FUNCTION_ALARM;
-			gpios = <&pca9535_0 7 GPIO_ACTIVE_LOW>;
 		};
 
 		led_lan1: led-lan1 {
 			label = "green:lan1";
-			color = <LED_COLOR_ID_GREEN>;
-			function = LED_FUNCTION_LAN;
-			function-enumerator = <1>;
-			gpios = <&pca9535_0 10 GPIO_ACTIVE_LOW>;
-			default-state = "off";
+			gpios = <&gpio1 10 GPIO_ACTIVE_HIGH>;
 		};
 
-		led_usb: led-usb {
-			label = "green:usb";
-			color = <LED_COLOR_ID_GREEN>;
-			function = LED_FUNCTION_USB;
-			gpios = <&pca9535_0 11 GPIO_ACTIVE_LOW>;
-			default-state = "off";
+		led_phone: led-phone {
+			label = "green:phone";
+			gpios = <&gpio1 11 GPIO_ACTIVE_HIGH>;
 		};
 
-		led_lan5: led-lan5 {
-			label = "green:lan5";
-			color = <LED_COLOR_ID_GREEN>;
-			function = LED_FUNCTION_LAN;
-			function-enumerator = <5>;
-			gpios = <&pca9535_0 12 GPIO_ACTIVE_LOW>;
-			default-state = "off";
-		};
-
-		led_lan2: led-lan2 {
-			label = "green:lan2";
-			color = <LED_COLOR_ID_GREEN>;
-			function = LED_FUNCTION_LAN;
-			function-enumerator = <2>;
-			gpios = <&pca9535_0 13 GPIO_ACTIVE_LOW>;
-			default-state = "off";
+		led_lan4: led-lan4 {
+			label = "green:lan4";
+			gpios = <&gpio1 13 GPIO_ACTIVE_HIGH>;
 		};
 
 		led_lan3: led-lan3 {
 			label = "green:lan3";
-			color = <LED_COLOR_ID_GREEN>;
-			function = LED_FUNCTION_LAN;
-			function-enumerator = <3>;
-			gpios = <&pca9535_0 14 GPIO_ACTIVE_LOW>;
-			default-state = "off";
+			gpios = <&gpio1 14 GPIO_ACTIVE_HIGH>;
+		};
+
+		led_lan2: led-lan2 {
+			label = "green:lan2";
+			gpios = <&gpio2 2 GPIO_ACTIVE_HIGH>;
 		};
 	};
+
 };
 
 /*
@@ -292,12 +194,6 @@
 &pinctrl {
 	fttr_i2c_pins: fttr-i2c-pins {
 		pins = "p0-8", "p0-9";
-		function = "gpio";
-	};
-
-	/* LED expander I2C (gpio1.9 SCL / gpio1.10 SDA) on p4-6 / p4-7. */
-	pca9535_i2c_pins: pca9535-i2c-pins {
-		pins = "p4-6", "p4-7";
 		function = "gpio";
 	};
 };
@@ -525,9 +421,7 @@
 	};
 };
 
-/* GN28L95 laser TX power-down: gpio2.2 (raw GPIO 34), active-low. */
 &pon_port {
-	txp-gpios = <&gpio2 2 GPIO_ACTIVE_LOW>;
 	/delete-property/ opsd-gpios;
 };
 
