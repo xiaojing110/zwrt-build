@@ -151,7 +151,7 @@ sha256sum /tmp/sysupgrade.bin
 
 ### 3. 预格式化 ubi 分区（首次持久化必做）
 
-若 mtd7 还残留原厂数据，`ubiattach -m 7` 会报：
+若 `ubi` 分区还残留原厂数据，`ubiattach` 会报：
 
 ```text
 ubi0 error: ubi_attach: bad image sequence number ... in PEB 960
@@ -161,7 +161,7 @@ error 22 (Invalid argument)
 先整块格式化：
 
 ```bash
-ubiformat /dev/mtd7 -y
+ubiformat /dev/mtd$(sed -n 's/^mtd\([0-9]\+\):.*"ubi"$/\1/p' /proc/mtd) -y
 ```
 
 （1352 个 PEB，约 1–2 分钟，结束时 100%。）
@@ -173,7 +173,7 @@ sysupgrade -n /tmp/sysupgrade.bin
 ```
 
 - 输出会依次出现 `verifying sysupgrade tar file integrity`、`Commencing upgrade`，最后 `ubus call system sysupgrade … (Connection failed)` —— **这是正常现象**（stage2 接管后连接断开）
-- 会写 `kernel`（mtd6，16 MiB）与 `ubi`（mtd7）后重启
+- 会写 `kernel`（16 MiB）与 `ubi`（169 MiB）后重启（分区号以 `cat /proc/mtd` 中 `"kernel"` / `"ubi"` 标签为准，不要写死编号）
 - 首次重启后仍会进原厂（因为 U-Boot `bootcmd` 还是 `zxboot`），接着做第 5 步
 
 ### 5. 修改 U-Boot `bootcmd`（一次性）
@@ -185,6 +185,15 @@ setenv bootcmd 'mtd read kernel2 0x88000000 0 0x1000000; bootm 0x88000000#config
 saveenv
 reset
 ```
+
+> **已带 `u-boot-env` 分区的固件**：`03_ubootenv` 会自动生成 `/etc/fw_env.config`（`/dev/mtd1 0x0 0x20000 0x20000 1`），以后改 `bootcmd` 不用进 U-Boot 串口，直接在 ZWRT 里执行：
+>
+> ```bash
+> fw_printenv bootcmd
+> fw_setenv bootcmd 'mtd read kernel2 0x88000000 0 0x1000000; bootm 0x88000000#config-1'
+> ```
+>
+> 先确认 `fw_printenv` 能正确读出当前值再 `fw_setenv`；若读不出，检查 `/etc/config/ubootenv` 与 `cat /proc/mtd` 里 `u-boot-env` 的分区号。
 
 - `kernel2` 是原厂 mtdparts 里 `0x4700000` 起 48 MiB 的分区名，新内核占前 16 MiB
 - 不改 `mtdparts` / `bootargs`
@@ -218,7 +227,8 @@ sysupgrade -n /tmp/<...-squashfs-sysupgrade.bin>
 
 | 区域 | 偏移 | 大小 | 说明 |
 |---|---|---|---|
-| u-boot | `0x00000000` | 3 MiB | 只读，不写 |
+| u-boot | `0x00000000` | 2.5 MiB | 只读，不写（到 `0x280000` 为止） |
+| u-boot-env | `0x00280000` | 512 KiB | 可写（U-Boot env，`fw_setenv` 用） |
 | others | `0x00300000` | 2 MiB | 只读 |
 | parameter tags | `0x00500000` | 2 MiB | 只读 |
 | wlan | `0x00700000` | 2 MiB | 只读 |
@@ -228,7 +238,8 @@ sysupgrade -n /tmp/<...-squashfs-sysupgrade.bin>
 | kernel | `0x04700000` | 16 MiB | 裸 FIT（`config-1`） |
 | ubi | `0x05700000` | 169 MiB | `linux,ubi`，含 rootfs + rootfs_data |
 
-ZWRT 运行时 `/proc/mtd`：`mtd0..mtd5` 为前 6 个只读分区，`mtd6` = kernel（16 MiB），`mtd7` = ubi（169 MiB）。
+ZWRT 运行时 `/proc/mtd`：`mtd0` = u-boot（只读）、`mtd1` = u-boot-env（可写，仅此一个 env 分区可写）、`mtd2..mtd6` = others/parameter tags/wlan/usercfg/middle（只读），`mtd7` = kernel（16 MiB），`mtd8` = ubi（169 MiB）。
+> 早期未拆 `u-boot-env` 的固件是 `kernel`=mtd6、`ubi`=mtd7；新固件一律以 `/proc/mtd` 的 label 为准。
 
 红线：
 
@@ -341,7 +352,7 @@ grep current_board /proc/kallsyms      # 取地址，读 /proc/kcore 中对应�
 | `tftpboot` 失败 | TFTP 根目录、文件名、UDP 69 |
 | `bootm` 报 `config-1` 找不到 | 确认用 `#config-1` |
 | sysupgrade 后起不来 | 检查 `bootcmd` 是否已改；`mtd read kernel2 ... 0x1000000` 是否正确 |
-| `ubiattach -m 7` 报 `bad image sequence number` / `error 22` | 先 `ubiformat /dev/mtd7 -y` 再 `sysupgrade` |
+| `ubiattach` 报 `bad image sequence number` / `error 22` | 先按下面的 `ubiformat` 命令格式化 `ubi` 分区再 `sysupgrade` |
 | sysupgrade 输出 `ubus call system sysupgrade … (Connection failed)` | 正常，stage2 接管；等设备重启 |
 | `ge-ports` probe 死循环、`lan2/lan5` 不注册 | `phy13` 必须用 `ethernet-phy-ieee802.3-c22`（不能用 c45） |
 | `bootcmd` 写了 `if … then … fi` 后卡 `=>` | 该 U-Boot 不支持 hush 的 `if`；`bootcmd` 只用 `;` 串联 |

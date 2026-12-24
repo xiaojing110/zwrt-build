@@ -159,6 +159,11 @@ jobs:
           grep -q 'DEVICE_DTS := zx279133-zte-g100l-17n5' "$mk_dir/zte_g100l-17n5.mk"
           grep -q 'compatible = "zte,g100l-17n5"' "$dts_dir/zx279133-zte-g100l-17n5.dts"
           grep -q 'zte,g100l-17n5)' "$led_dir/01_leds"
+          # 03_ubootenv：让 G100L-17N5 拆出的 u-boot-env 自动配好 fw_setenv。
+          ue_dir=zwrt/target/linux/zte/base-files/etc/uci-defaults
+          cp -v boards/g100l-17n5/03_ubootenv "$ue_dir/03_ubootenv"
+          grep -q 'zte,g100l-17n5' "$ue_dir/03_ubootenv"
+          grep -q 'label = "u-boot-env"' "$dts_dir/zx279133-zte-g100l-17n5.dts"
 
       # 默认后台 LAN IP 改为 10.0.0.1，避免与光猫常见的 192.168.1.1 冲突。
       - name: Set default LAN IP to 10.0.0.1
