@@ -295,20 +295,24 @@ reset
 
 原厂 LED 由 `bspdriver.ko` 的 `/dev/ledkey_m` 控制，GPIO 表由内核符号 `current_board` 提供。在运行原厂系统时通过 `/proc/kallsyms` + `/proc/kcore` 读出：
 
-| 名称 | GPIO | DTS 节点 |
-|---|---|---|
-| LED_POWER | 50 | `green:power` (`&gpio3 2`) |
-| LED_PON | 49 | `green:pon` (`&gpio3 1`) |
-| LED_LOS | 27 | `red:los` (`&gpio1 11`) |
-| LED_WAN | 25 | `green:wan` (`&gpio1 9`) |
-| LED_25G_G | 47 | `green:25g` (`&gpio2 15`) |
-| LED_LAN2 | 48 | `green:lan2` (`&gpio3 0`) |
-| LAN_LED3 | 30 | `green:lan3` (`&gpio1 14`) |
-| LAN_LED4 | 26 | `green:lan4` (`&gpio1 10`) |
-| LED_PHONE1 | 29 | `green:phone` (`&gpio1 13`) |
-| LED_WLAN | 1 | `green:wlan` (`&gpio0 1`) |
-| LED_WPS_G | 14 | `green:wps` (`&gpio0 14`) |
-| LED_USB | 13 | `green:usb` (`&gpio0 13`) |
+| 名称 | GPIO | DTS 节点 | 说明 |
+|---|---|---|---|
+| LED_POWER | 50 | `green:power` (`&gpio3 2`) | 电源 |
+| LED_PON | 49 | `green:pon` (`&gpio3 1`) | PON |
+| LED_LOS | 27 | `red:los` (`&gpio1 11`) | LOS |
+| LED_WAN | 25 | `green:wan` (`&gpio1 9`) | WAN |
+| LED_LAN2 | 48 | `green:lan1` (`&gpio3 0`) | 2.5G 口 |
+| LAN_LED3 | 30 | `green:lan2` (`&gpio1 14`) | 物理 lan1 |
+| LAN_LED4 | 26 | `green:lan3` (`&gpio1 10`) | 物理 lan2 |
+| LED_25G_G | 47 | `green:lan4` (`&gpio2 15`) | 物理 lan3 |
+| LED_PHONE1 | 29 | `green:phone` (`&gpio1 13`) | 电话 |
+| LED_WLAN | 1 | `green:wlan` (`&gpio0 1`) | 无线 |
+| LED_WPS_G | 14 | `green:wps` (`&gpio0 14`) | WPS |
+| LED_USB | 13 | `green:usb` (`&gpio0 13`) | USB |
+
+> **端口与 LuCI 接口名**：物理 `2.5G 口` = LuCI `lan1`，物理 `lan1` = LuCI `lan2`，物理 `lan2` = LuCI `lan3`，物理 `lan3` = LuCI `lan4`，物理 `lan4` = LuCI `lan5`（lan5 无独立 LED）。
+> 原厂 LED 表名（LED_LAN2 / LAN_LED3 / LAN_LED4 / LED_25G_G）与 LuCI 接口错位一格，DTS 里已按上表重命名，`01_leds` 按 `:lanN` 后缀自动绑定 netdev trigger。
+> 另有 **LED_OLT_G**（原厂 id 154，虚拟 GPIO 137 / 0x89）尚未实现，面板「光网络」灯可能是它。
 
 - 极性：**低电平点亮**（`GPIO_ACTIVE_LOW`）
 - 原厂表中这些脚不是 LED：`21=SLIC_RST`、`24=BOB_POWER_CTRL`、`34=OP_TXPOWER_ON`、`16=PHY_RST`、`31=PON_BEN`、`43=KEY_RESTORE`、`42=WLAN_SW`、`0=WPS_SW`
