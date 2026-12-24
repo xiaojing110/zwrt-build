@@ -152,9 +152,13 @@ jobs:
           else
             echo "mk already in source tree"
           fi
-          ls -l "$dts_dir/zx279133-zte-g100l-17n5.dts" "$mk_dir/zte_g100l-17n5.mk"
+          # 01_leds：源仓库的版本没有 G100L-17N5 的 netdev 绑定分支，直接用本仓库的覆盖。
+          led_dir=zwrt/target/linux/zte/zx279133/base-files/etc/board.d
+          cp -v boards/g100l-17n5/01_leds "$led_dir/01_leds"
+          ls -l "$dts_dir/zx279133-zte-g100l-17n5.dts" "$mk_dir/zte_g100l-17n5.mk" "$led_dir/01_leds"
           grep -q 'DEVICE_DTS := zx279133-zte-g100l-17n5' "$mk_dir/zte_g100l-17n5.mk"
           grep -q 'compatible = "zte,g100l-17n5"' "$dts_dir/zx279133-zte-g100l-17n5.dts"
+          grep -q 'zte,g100l-17n5)' "$led_dir/01_leds"
 
       # 默认后台 LAN IP 改为 10.0.0.1，避免与光猫常见的 192.168.1.1 冲突。
       - name: Set default LAN IP to 10.0.0.1
