@@ -164,6 +164,10 @@ jobs:
           cp -v boards/g100l-17n5/03_ubootenv "$ue_dir/03_ubootenv"
           grep -q 'zte,g100l-17n5' "$ue_dir/03_ubootenv"
           grep -q 'label = "u-boot-env"' "$dts_dir/zx279133-zte-g100l-17n5.dts"
+          # 86_zte_wlan_caldata：同时链接 g100l-17n5-eeprom.bin，避免 mt7996 用默认全零 eeprom 卡死 MCU。
+          wlan_fw=zwrt/package/zte/zte-wlan-caldata/files
+          cp -v boards/g100l-17n5/86_zte_wlan_caldata "$wlan_fw/86_zte_wlan_caldata"
+          grep -q 'g100l-17n5-eeprom.bin' "$wlan_fw/86_zte_wlan_caldata"
 
       # 默认后台 LAN IP 改为 10.0.0.1，避免与光猫常见的 192.168.1.1 冲突。
       - name: Set default LAN IP to 10.0.0.1
