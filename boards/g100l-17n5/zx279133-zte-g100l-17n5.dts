@@ -118,59 +118,65 @@
 
 		led_usb: led-usb {
 			label = "green:usb";
-			gpios = <&gpio1 5 GPIO_ACTIVE_HIGH>;
+			gpios = <&gpio0 13 GPIO_ACTIVE_LOW>;
 		};
 
 		led_wps: led-wps {
 			label = "green:wps";
-			gpios = <&gpio1 8 GPIO_ACTIVE_HIGH>;
+			gpios = <&gpio0 14 GPIO_ACTIVE_LOW>;
 		};
 
 		led_wlan: led-wlan {
 			label = "green:wlan";
-			gpios = <&gpio1 9 GPIO_ACTIVE_HIGH>;
+			gpios = <&gpio0 1 GPIO_ACTIVE_LOW>;
 			linux,default-trigger = "phy0radio";
 		};
 
-		led_lan1: led-lan1 {
-			label = "green:lan1";
-			gpios = <&gpio1 10 GPIO_ACTIVE_HIGH>;
+		led_wan: led-wan {
+			label = "green:wan";
+			gpios = <&gpio1 9 GPIO_ACTIVE_LOW>;
+		};
+
+		led_los: led-los {
+			label = "red:los";
+			gpios = <&gpio1 11 GPIO_ACTIVE_LOW>;
 		};
 
 		led_phone: led-phone {
 			label = "green:phone";
-			gpios = <&gpio1 11 GPIO_ACTIVE_HIGH>;
-		};
-
-		led_lan4: led-lan4 {
-			label = "green:lan4";
-			gpios = <&gpio1 13 GPIO_ACTIVE_HIGH>;
+			gpios = <&gpio1 13 GPIO_ACTIVE_LOW>;
 		};
 
 		led_lan3: led-lan3 {
 			label = "green:lan3";
-			gpios = <&gpio1 14 GPIO_ACTIVE_HIGH>;
+			gpios = <&gpio1 14 GPIO_ACTIVE_LOW>;
+		};
+
+		led_lan4: led-lan4 {
+			label = "green:lan4";
+			gpios = <&gpio1 10 GPIO_ACTIVE_LOW>;
+		};
+
+		led_25g: led-25g {
+			label = "green:25g";
+			gpios = <&gpio2 15 GPIO_ACTIVE_LOW>;
 		};
 
 		led_lan2: led-lan2 {
 			label = "green:lan2";
-			gpios = <&gpio2 2 GPIO_ACTIVE_HIGH>;
+			gpios = <&gpio3 0 GPIO_ACTIVE_LOW>;
 		};
-	};
 
-};
+		led_pon: led-pon {
+			label = "green:pon";
+			gpios = <&gpio3 1 GPIO_ACTIVE_LOW>;
+		};
 
-/*
- * Fixed Vcore rail: G100 family stock does not expose cpu-supply in DT and
- * Heroicus saw 1300 MHz brown out on a G100S; keep the high OPPs off.
- */
-&cpu_opp_table {
-	opp-1300000000 {
-		status = "disabled";
-	};
-
-	opp-1400000000 {
-		status = "disabled";
+		led_power: led-power {
+			label = "green:power";
+			gpios = <&gpio3 2 GPIO_ACTIVE_LOW>;
+			default-state = "on";
+		};
 	};
 };
 
