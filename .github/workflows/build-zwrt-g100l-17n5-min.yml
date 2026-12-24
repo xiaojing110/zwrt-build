@@ -15,9 +15,7 @@ on:
         description: "同时编译全部 kmod 模块并打包（适合自建 kmod 源）"
         type: boolean
         default: false
-  schedule:
-    # 每天 UTC 00:00 / 12:00 = 北京时间 08:00 / 20:00
-    - cron: "0 0,12 * * *"
+  # 定时构建已关闭，仅支持手动 workflow_dispatch 触发
 
 permissions:
   contents: write
