@@ -301,17 +301,18 @@ reset
 | LED_PON | 49 | `green:pon` (`&gpio3 1`) | PON |
 | LED_LOS | 27 | `red:los` (`&gpio1 11`) | LOS |
 | LED_WAN | 25 | `green:wan` (`&gpio1 9`) | WAN |
-| LED_LAN2 | 48 | `green:lan1` (`&gpio3 0`) | 2.5G 口 |
-| LAN_LED3 | 30 | `green:lan2` (`&gpio1 14`) | 物理 lan1 |
-| LAN_LED4 | 26 | `green:lan3` (`&gpio1 10`) | 物理 lan2 |
-| LED_25G_G | 47 | `green:lan4` (`&gpio2 15`) | 物理 lan3 |
+| LED_LAN2 | 48 | `green:lan2` (`&gpio3 0`) | 绑 netdev `lan4`（物理 lan3） |
+| LAN_LED3 | 30 | `green:lan3` (`&gpio1 14`) | 绑 netdev `lan2`（物理 lan1） |
+| LAN_LED4 | 26 | `green:lan4` (`&gpio1 10`) | 绑 netdev `lan3`（物理 lan2） |
+| LED_25G_G | 47 | `green:25g` (`&gpio2 15`) | 绑 netdev `lan1`（2.5G 口） |
+| — | — | 无独立 LED | netdev `lan5`（物理 lan4） |
 | LED_PHONE1 | 29 | `green:phone` (`&gpio1 13`) | 电话 |
 | LED_WLAN | 1 | `green:wlan` (`&gpio0 1`) | 无线 |
 | LED_WPS_G | 14 | `green:wps` (`&gpio0 14`) | WPS |
 | LED_USB | 13 | `green:usb` (`&gpio0 13`) | USB |
 
 > **端口与 LuCI 接口名**：物理 `2.5G 口` = LuCI `lan1`，物理 `lan1` = LuCI `lan2`，物理 `lan2` = LuCI `lan3`，物理 `lan3` = LuCI `lan4`，物理 `lan4` = LuCI `lan5`（lan5 无独立 LED）。
-> 原厂 LED 表名（LED_LAN2 / LAN_LED3 / LAN_LED4 / LED_25G_G）与 LuCI 接口错位一格，DTS 里已按上表重命名，`01_leds` 按 `:lanN` 后缀自动绑定 netdev trigger。
+> 原厂 LED 表名（LED_LAN2 / LAN_LED3 / LAN_LED4 / LED_25G_G）对应的是**面板丝印**（2.5G 口占用了 LuCI lan1，物理 lan1..lan4 是 LuCI lan2..lan5），两者错位一格。DTS 保留原厂节点名，由 `01_leds` 的 `zte,g100l-17n5)` 分支显式 `ucidef_set_led_netdev` 绑定（lan1←green:25g、lan2←green:lan3、lan3←green:lan4、lan4←green:lan2）。
 > 另有 **LED_OLT_G**（原厂 id 154，虚拟 GPIO 137 / 0x89）尚未实现，面板「光网络」灯可能是它。
 
 - 极性：**低电平点亮**（`GPIO_ACTIVE_LOW`）
