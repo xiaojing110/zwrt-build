@@ -1,20 +1,28 @@
 # ZTE ZXEN G100L-17N5 TTL + TFTP 刷机教程
 
+> ## ⚠️ 一定要备份！！！ 一定要备份！！！ 一定要备份！！！
+>
+> **刷写前必须先完整备份原厂 Flash（`/dev/mtd0ro` 整盘 256 MiB，或 mtd1..mtd13 全部分区）。**
+> 没有备份不要动 Flash：写坏分区、丢校准数据、丢原厂 env 后**无法恢复**，设备会变砖。
+> 备份文件请拷回电脑并保存校验和（`sha256sum`），至少留两份。
+>
+> **一定要备份！！！ 一定要备份！！！ 一定要备份！！！**
+
 - **适用机型**：ZTE ZXEN G100L-17N5（`vid=3`，ZX279133 + ZX279201 伴随桥）
 - **Target Profile**：`zte_g100l-17n5`
 - **硬件**：ZX279133（2× Cortex-A53）、1 GiB DDR、256 MiB SPI-NAND（`HYF2GQ4UTACAE`，128 KiB 块）、MT7993 Wi-Fi 7、GN28L95 XG-PON + UX3326S FTTR mini-OLT
-- **U-Boot**：`U-Boot 2021.01` / `V2.0.6P1N4 20260626005138`，当前引导槽 B：`kernel2 @ 0x4700000`、`rootfs2 @ 0x4c60000`
+- **U-Boot**：`U-Boot 2021.01` / `V2.0.6P1N4 20260626005138`，默认 `bootcmd=zxboot`
 - **构建产物**：
   - `*-initramfs.itb`：TFTP 内存引导（不写 Flash）
-  - `*-squashfs-sysupgrade.bin`：持久化刷写（kernel 16 MiB + ubi 169 MiB）
+  - `*-squashfs-sysupgrade.bin`：持久化刷写（`kernel` 16 MiB + `ubi` 169 MiB）
 
-## 本次更新
+## 本次更新（已实测）
 
-- 新增完整持久化镜像 `*-squashfs-sysupgrade.bin`（`KERNEL_SIZE := 16384k`，`IMAGES` 恢复默认）
-- 分区布局调整：`kernel` 16 MiB @`0x4700000`、`ubi` 169 MiB @`0x5700000`（合并原 `rootfs2`+`osgi1`+`osgi2`+`plugin_data`）
-- 修复 `lan5`（SMAC3/hw port 4）：PHY 从 Candidate 的 MDIO1 PHY1 改为实际硬件 **ZX279051 @ MDIO0 PHY 0xd**，`phy-mode = "2500base-x"`；`&mdio1` 保持 `disabled`，消除 `_phy_start_aneg -22` / `_phy_state_machine` 告警
-- 增加持久化刷写步骤与 U-Boot `bootcmd` 一次性修改说明
-- 增加回原厂步骤（备份 `backup-full` + 原布局 initramfs 还原）
+- **持久化布局**：`kernel` 16 MiB @`0x4700000` + `ubi` 169 MiB @`0x5700000`（合并原 `rootfs2`+`osgi1`+`osgi2`+`plugin_data`）
+- **lan5 修复**：PHY 为 **ZX279051 @ MDIO0 0xd**，`phy-mode = "2500base-x"`，`&mdio1` 保持 `disabled`
+- **phy13 改 c22**：ZX279051 不支持 C45 枚举，用 `ethernet-phy-ieee802.3-c22`，否则 `ge-ports` probe 死循环（lan2/lan5 不注册、`procd` 起不来）
+- **LED 修复**：去掉误加的 PCA9535 节点，改用从原厂 `/proc/kcore` 提取的 `gpio-leds`（12 个，低电平点亮）
+- **已验证**：TFTP 内存引导 → `sysupgrade` 持久化 → 重启从 Flash 启动（`/dev/root` squashfs + `/dev/ubi0_1` overlay）
 - 保留只读分区与槽 A，不写 `mtd0..mtd5`
 
 ---
@@ -29,7 +37,7 @@ bin/targets/zte/zx279133/
 └── ...-zte_g100l-17n5-squashfs-sysupgrade.bin  # 持久化刷写
 ```
 
-把两个文件放到电脑 TFTP 根目录。
+两个文件都放到电脑 TFTP 根目录（后面 `wget` 也要用到，建议同时开 HTTP 服务）。
 
 ### 2. TTL 串口
 
@@ -37,11 +45,12 @@ bin/targets/zte/zx279133/
 - **115200 8N1，无流控**，控制台 `ttyAMA0`
 - 先开串口终端再上电
 
-### 3. 网络与 TFTP
+### 3. 网络与 TFTP / HTTP
 
 - 网线直连电脑 NIC 与设备 LAN 口
 - 电脑静态 IP `192.168.1.100/24`，网关 `192.168.1.1`
 - TFTP 服务端 UDP 69，目录指向固件目录
+- HTTP（用于 `wget` 传 sysupgrade，可选）：`python -m http.server 8000 --directory <固件目录>`
 
 ---
 
@@ -62,9 +71,12 @@ mtd list
 bootcmd=zxboot
 bootargs=console=ttyAMA0,115200n8  patch=bff70000 earlyprintk=pl011,0x10d0d000 swiotlb=128 vid=3 pcie_pme=nomsi root=/dev/mtdblock13 ro rootfstype=jffs2 mem=1024M;
 mtdids=nand0=spi-nand0
+mtdparts=mtdparts=spi-nand0:262144k@0x0(whole flash),3072k@0x0(u-boot),2048k@0x300000(others),2048k@0x500000(parameter tags),2048k@0x700000(wlan),8192k@0x900000(usercfg),6144k@0x1100000(middle),49152k@0x1700000(kernel1),49152k@0x4700000(kernel2),45056k@0x7700000(osgi1),45056k@0xa300000(osgi2),50176k@0xcf00000(plugin_data),49152k@0x1700000(rootfs1),49152k@0x4700000(rootfs2),
 versioninfo=U-Boot V2.0.6P1N4 20260626005138 0x4700000 0x01 0x83 0x83 0x560000
 fdt_high=84000000
 ```
+
+> U-Boot shell 不支持 `if … then … else … fi`，`bootcmd` 只能用 `;` 串联的简单命令。
 
 ---
 
@@ -79,50 +91,94 @@ tftpboot 0x88000000 <initramfs.itb 文件名>
 bootm 0x88000000#config-1
 ```
 
-进入内存系统后：
+进入内存系统后检查：
 
 ```bash
 cat /proc/mtd
 ip -d link
 iw dev
-zwrt-ppu-selftest --all
+ls /sys/class/leds
 ```
 
 ---
 
 ## 四、备份原厂分区（刷写前必做）
 
-在内存系统中把全部 11 个分区导出（与 `D:\Administrators\Desktop\G100L\backup-full\` 对应）：
+> ## ⚠️ 一定要备份！！！ 一定要备份！！！ 一定要备份！！！
+>
+> 没有完整备份**绝对不要**写 Flash。先备份，再验证备份文件的 `sha256sum`，再往下走。
+>
+> **一定要备份！！！ 一定要备份！！！ 一定要备份！！！**
+
+原厂系统里 `/dev/mtd0` 是整盘（256 MiB），可直接整盘备份：
+
+```bash
+dd if=/dev/mtd0ro of=/tmp/wholeflash.bin bs=1M
+```
+
+或按分区导出（`mtd1` u-boot 起共 13 个分区）：
 
 ```bash
 mkdir -p /tmp/backup
-for i in 0 1 2 3 4 5 6 7 8 9 10; do
+for i in 0 1 2 3 4 5 6 7 8 9 10 11 12 13; do
   dd if=/dev/mtd${i}ro of=/tmp/backup/mtd${i}.bin bs=1M
 done
 cd /tmp/backup && sha256sum mtd*.bin > SHA256SUMS.txt
 ```
 
-拷回电脑留档（`scp` / `tftp`）。**没有完整备份不要写 Flash。**
+拷回电脑留档（`scp` / `tftp -p`）。**没有完整备份不要写 Flash。**
+
+> 说明：原厂 mtd 分区映射（`mtd1..mtd13`）覆盖 208 MiB，槽 A 的 48 MiB（`0x1700000..0x4700000`）没有独立 mtd 节点；需要时用 `dd if=/dev/mtd0ro bs=1M skip=23 count=48` 从整盘单独导出。
 
 ---
 
-## 五、持久化刷写（sysupgrade）
+## 五、持久化刷写（完整流程，已实测）
 
-> 前提：已用上面的内存版确认硬件正常，并完成备份。
+> 前提：已用内存版确认硬件正常，并**完成备份**（⚠️ 一定要备份！！！ 一定要备份！！！ 一定要备份！！！）。
 
-### 1. 写入 sysupgrade
+### 1. 引导内存版
 
-把 `*-squashfs-sysupgrade.bin` 传到内存系统 `/tmp/`，然后：
+按「三、TFTP 内存引导」进入 ZWRT（SSH `root@192.168.1.1`，无密码）。
+
+### 2. 把 sysupgrade 传到 `/tmp`
 
 ```bash
-sysupgrade -n /tmp/<...-squashfs-sysupgrade.bin>
+wget -O /tmp/sysupgrade.bin http://192.168.1.100:8000/zwrt-zte-zx279133-zte_g100l-17n5-squashfs-sysupgrade.bin
+sha256sum /tmp/sysupgrade.bin
 ```
 
-`sysupgrade -n` 会按新 DTS 布局写 `kernel`（`0x4700000`，16 MiB）与 `ubi`（`0x5700000`，169 MiB），不保留旧配置。
+（`scp` 也可以，`/tmp` 有 460+ MiB 可用。）
 
-### 2. 修改 U-Boot `bootcmd`（一次性）
+### 3. 预格式化 ubi 分区（首次持久化必做）
 
-`sysupgrade` 完成后设备重启，**重启瞬间连按回车/空格/`Ctrl+C` 进 U-Boot**，执行：
+若 mtd7 还残留原厂数据，`ubiattach -m 7` 会报：
+
+```text
+ubi0 error: ubi_attach: bad image sequence number ... in PEB 960
+error 22 (Invalid argument)
+```
+
+先整块格式化：
+
+```bash
+ubiformat /dev/mtd7 -y
+```
+
+（1352 个 PEB，约 1–2 分钟，结束时 100%。）
+
+### 4. 执行 sysupgrade
+
+```bash
+sysupgrade -n /tmp/sysupgrade.bin
+```
+
+- 输出会依次出现 `verifying sysupgrade tar file integrity`、`Commencing upgrade`，最后 `ubus call system sysupgrade … (Connection failed)` —— **这是正常现象**（stage2 接管后连接断开）
+- 会写 `kernel`（mtd6，16 MiB）与 `ubi`（mtd7）后重启
+- 首次重启后仍会进原厂（因为 U-Boot `bootcmd` 还是 `zxboot`），接着做第 5 步
+
+### 5. 修改 U-Boot `bootcmd`（一次性）
+
+设备重启时进 U-Boot（连按回车/空格/`Ctrl+C`）：
 
 ```text
 setenv bootcmd 'mtd read kernel2 0x88000000 0 0x1000000; bootm 0x88000000#config-1'
@@ -130,11 +186,22 @@ saveenv
 reset
 ```
 
-- `kernel2` 是原厂 mtdparts 里 `0x4700000` 起 48 MiB 的分区名；新内核占前 16 MiB
-- 不改 `mtdparts` / `bootargs`（FIT 自带 bootargs）
+- `kernel2` 是原厂 mtdparts 里 `0x4700000` 起 48 MiB 的分区名，新内核占前 16 MiB
+- 不改 `mtdparts` / `bootargs`
 - 之后每次重启都由该 `bootcmd` 引导 ZWRT
 
-### 3. 后续升级（免拆）
+### 6. 验证
+
+```bash
+cat /proc/mounts | grep -E 'overlay|ubiblock'
+# /dev/root /rom squashfs ro ...
+# /dev/ubi0_1 /overlay ubifs rw ...
+# overlayfs:/overlay / overlay rw ...
+df -h /overlay      # 约 94M，可用 ~89M
+ls /sys/class/leds  # 12 个节点
+```
+
+### 7. 后续升级（免拆）
 
 ZWRT 起来后直接：
 
@@ -143,7 +210,7 @@ ssh root@192.168.1.1
 sysupgrade -n /tmp/<...-squashfs-sysupgrade.bin>
 ```
 
-或 LuCI 上传固件，无需 TTL/拆机。
+或 LuCI 上传固件，无需 TTL。
 
 ---
 
@@ -167,7 +234,7 @@ ZWRT 运行时 `/proc/mtd`：`mtd0..mtd5` 为前 6 个只读分区，`mtd6` = ke
 
 - 不写 `u-boot` / `others` / `parameter tags` / `wlan` / `usercfg` / `middle`
 - 不写槽 A（`0x01700000..0x04700000`）
-- 刷写前必须完成 `backup-full` 备份
+- 刷写前必须完成备份
 
 ---
 
@@ -179,9 +246,9 @@ ZWRT 运行时 `/proc/mtd`：`mtd0..mtd5` 为前 6 个只读分区，`mtd6` = ke
 
 ### 方式 B：已持久化刷入
 
-需要保留两份东西：
+需要：
 
-1. `backup-full\mtd0.bin ~ mtd10.bin`（原厂 11 个分区）
+1. 备份（整盘 `wholeflash.bin` 或 `backup-full\mtd0.bin ~ mtd10.bin`）
 2. 旧布局 initramfs（`mtd6=kernel 0x560000`、`mtd7=rootfs2 0x2aa0000`、`mtd8=osgi1`、`mtd9=osgi2`、`mtd10=plugin_data` 的那份 `initramfs.itb`，建议改名 `initramfs-stocklayout.itb` 保存）
 
 步骤：
@@ -224,22 +291,7 @@ reset
 
 ---
 
-## 八、常见问题
-
-| 现象 | 排查 |
-|---|---|
-| 串口无输出 | TTL 线序、GND、3.3V、115200 8N1、先开终端再上电 |
-| 进不了 U-Boot | 上电瞬间连按回车/空格/`Ctrl+C` |
-| `ping` 不通 | 电脑 IP `192.168.1.100`、NIC 是否 Up、防火墙、U-Boot `ipaddr` |
-| `tftpboot` 失败 | TFTP 根目录、文件名、UDP 69 |
-| `bootm` 报 `config-1` 找不到 | 确认用 `#config-1` |
-| sysupgrade 后起不来 | 检查 `bootcmd` 是否已改；`mtd read kernel2 ... 0x1000000` 是否正确 |
-| lan5 无链路 | 已修 DTS（ZX279051 @ MDIO0 0xd，2500base-x）；仍不通可把 `phy-mode` 改 `"sgmii"` 试 |
-| 无线异常 | 确认 `wlan` 分区未动、`zte-wlan-caldata` 已装、`iw dev`、`dmesg | grep mt7996` |
-
----
-
-## 九、LED 映射（从原厂内核内存提取）
+## 八、LED 映射（从原厂内核内存提取）
 
 原厂 LED 由 `bspdriver.ko` 的 `/dev/ledkey_m` 控制，GPIO 表由内核符号 `current_board` 提供。在运行原厂系统时通过 `/proc/kallsyms` + `/proc/kcore` 读出：
 
@@ -271,3 +323,23 @@ grep current_board /proc/kallsyms      # 取地址，读 /proc/kcore 中对应�
 ```
 
 验证：ZWRT 启动后 `ls /sys/class/leds` 应出现上面 12 个节点，`green:power`、`green:wlan`、`red:los` 默认亮。
+
+---
+
+## 九、常见问题
+
+| 现象 | 排查 |
+|---|---|
+| 串口无输出 | TTL 线序、GND、3.3V、115200 8N1、先开终端再上电 |
+| 进不了 U-Boot | 上电瞬间连按回车/空格/`Ctrl+C` |
+| `ping` 不通 | 电脑 IP `192.168.1.100`、NIC 是否 Up、防火墙、U-Boot `ipaddr` |
+| `tftpboot` 失败 | TFTP 根目录、文件名、UDP 69 |
+| `bootm` 报 `config-1` 找不到 | 确认用 `#config-1` |
+| sysupgrade 后起不来 | 检查 `bootcmd` 是否已改；`mtd read kernel2 ... 0x1000000` 是否正确 |
+| `ubiattach -m 7` 报 `bad image sequence number` / `error 22` | 先 `ubiformat /dev/mtd7 -y` 再 `sysupgrade` |
+| sysupgrade 输出 `ubus call system sysupgrade … (Connection failed)` | 正常，stage2 接管；等设备重启 |
+| `ge-ports` probe 死循环、`lan2/lan5` 不注册 | `phy13` 必须用 `ethernet-phy-ieee802.3-c22`（不能用 c45） |
+| `bootcmd` 写了 `if … then … fi` 后卡 `=>` | 该 U-Boot 不支持 hush 的 `if`；`bootcmd` 只用 `;` 串联 |
+| lan5 无链路 | 已修 DTS（ZX279051 @ MDIO0 0xd，2500base-x）；仍不通可把 `phy-mode` 改 `"sgmii"` 试 |
+| 无线异常 | 确认 `wlan` 分区未动、`zte-wlan-caldata` 已装、`iw dev`、`dmesg | grep mt7996` |
+| LED 不亮 | 确认 DTS 用的是 `gpio-leds`（`GPIO_ACTIVE_LOW`）而不是 PCA9535；`ls /sys/class/leds` |
