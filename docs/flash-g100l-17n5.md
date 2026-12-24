@@ -195,22 +195,6 @@ reset
 >
 > 先确认 `fw_printenv` 能正确读出当前值再 `fw_setenv`；若读不出，检查 `/etc/config/ubootenv` 与 `cat /proc/mtd` 里 `u-boot-env` 的分区号。
 
-#### 不拆机切换 U-Boot 环境（`zwrt-boot`）
-
-固件自带 `/usr/bin/zwrt-boot`（不依赖 `uboot-envtools` 包，内嵌 CRC32 正确的 128 KiB env 镜像，直接写 `/dev/mtd1`），用于不接 TTL 切换启动目标：
-
-```bash
-zwrt-boot show                    # 查看当前 bootcmd / bootargs / versioninfo
-zwrt-boot backup /tmp/env.bin     # 备份当前 u-boot-env（131072 字节）
-zwrt-boot stock                   # 切回原厂（bootcmd=zxboot，槽 A @0x1700000 未动）
-zwrt-boot zwrt                    # 切回 ZWRT（bootcmd=mtd read kernel2 ...）
-zwrt-boot restore /tmp/env.bin    # 从备份恢复
-```
-
-原理：`u-boot-env` 位于 `0x280000`（mtd1，512 KiB），env 为 128 KiB 块 + 4 字节 CRC32 头；`zwrt-boot` 只替换 `bootcmd` 一行并重算 CRC32，其余变量（bootargs / versioninfo / mtdparts / ethaddr 等）原样保留。槽 A（原厂 `kernel1`/`rootfs1` @`0x1700000`）在刷 ZWRT 时未被写入，因此 `zwrt-boot stock` 后重启可直接进入原厂系统，无需拆机或 TTL。
-
-**LuCI 按钮**：装有 `luci-app-zwrt-boot` 的固件在「系统 → Boot Switch」提供「Boot ZWRT」「Boot Stock (vendor)」两个按钮和「Backup environment」，后端通过 `ubus call luci.zwrt-boot` 调用 `zwrt-boot`，点击确认后写 env 并延时重启。
-
 - `kernel2` 是原厂 mtdparts 里 `0x4700000` 起 48 MiB 的分区名，新内核占前 16 MiB
 - 不改 `mtdparts` / `bootargs`
 - 之后每次重启都由该 `bootcmd` 引导 ZWRT
