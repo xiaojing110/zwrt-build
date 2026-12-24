@@ -209,33 +209,7 @@ zwrt-boot restore /tmp/env.bin    # 从备份恢复
 
 原理：`u-boot-env` 位于 `0x280000`（mtd1，512 KiB），env 为 128 KiB 块 + 4 字节 CRC32 头；`zwrt-boot` 只替换 `bootcmd` 一行并重算 CRC32，其余变量（bootargs / versioninfo / mtdparts / ethaddr 等）原样保留。槽 A（原厂 `kernel1`/`rootfs1` @`0x1700000`）在刷 ZWRT 时未被写入，因此 `zwrt-boot stock` 后重启可直接进入原厂系统，无需拆机或 TTL。
 
-**LuCI 按钮**：装有 `luci-app-zwrt-boot` 的固件在「系统 → 启动切换」提供「启动 ZWRT」「启动原厂系统」「备份环境变量」按钮，后端通过 `ubus call luci.zwrt-boot` 调用 `zwrt-boot`，点击确认后写 env 并延时重启。
-
-#### 从原厂切回 ZWRT
-
-切回原厂后原厂系统没有 `zwrt-boot`，但 ZWRT 的 `kernel`（`0x4700000`）和 `ubi`（`0x5700000`）都还在，只需把 `bootcmd` 改回。两种方式：
-
-**方式 A：原厂 telnet 写 env（不接 TTL）**
-
-原厂 telnet `root/12345`，把 `env_zwrt.bin`（131072 字节，CRC32 `0xb57e4340`，`bootcmd=mtd read kernel2 0x88000000 0 0x1000000; bootm 0x88000000#config-1`）和 `back-to-zwrt.sh` 传到 `/tmp/`，执行 `sh /tmp/back-to-zwrt.sh` 后重启：
-
-```sh
-# 脚本核心：定位原厂 "u-boot" 分区，解锁 /bin/nand safemode，写 0x280000 的 128 KiB env
-touch /userconfig/nanddebug
-/bin/nand kerase /dev/mtd1 0x280000 0x20000
-/bin/nand kwrite /dev/mtd1 0x280000 0x20000 /tmp/env_zwrt.bin
-reboot
-```
-
-**方式 B：TTL 进 U-Boot（最稳）**
-
-```text
-setenv bootcmd 'mtd read kernel2 0x88000000 0 0x1000000; bootm 0x88000000#config-1'
-saveenv
-reset
-```
-
-两个文件已备在 `D:\Administrators\Desktop\G100L\`：`env_zwrt.bin`、`back-to-zwrt.sh`。
+**LuCI 按钮**：装有 `luci-app-zwrt-boot` 的固件在「系统 → Boot Switch」提供「Boot ZWRT」「Boot Stock (vendor)」两个按钮和「Backup environment」，后端通过 `ubus call luci.zwrt-boot` 调用 `zwrt-boot`，点击确认后写 env 并延时重启。
 
 - `kernel2` 是原厂 mtdparts 里 `0x4700000` 起 48 MiB 的分区名，新内核占前 16 MiB
 - 不改 `mtdparts` / `bootargs`
