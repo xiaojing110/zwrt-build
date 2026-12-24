@@ -17,7 +17,7 @@ on:
         default: false
   schedule:
     # 每天 UTC 00:00 / 12:00 = 北京时间 08:00 / 20:00
-    - cron: "0 0,12 * * *"
+    #- cron: "0 0,12 * * *"
 
 permissions:
   contents: write
