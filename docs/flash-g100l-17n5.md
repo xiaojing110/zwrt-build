@@ -236,3 +236,38 @@ reset
 | sysupgrade 后起不来 | 检查 `bootcmd` 是否已改；`mtd read kernel2 ... 0x1000000` 是否正确 |
 | lan5 无链路 | 已修 DTS（ZX279051 @ MDIO0 0xd，2500base-x）；仍不通可把 `phy-mode` 改 `"sgmii"` 试 |
 | 无线异常 | 确认 `wlan` 分区未动、`zte-wlan-caldata` 已装、`iw dev`、`dmesg | grep mt7996` |
+
+---
+
+## 九、LED 映射（从原厂内核内存提取）
+
+原厂 LED 由 `bspdriver.ko` 的 `/dev/ledkey_m` 控制，GPIO 表由内核符号 `current_board` 提供。在运行原厂系统时通过 `/proc/kallsyms` + `/proc/kcore` 读出：
+
+| 名称 | GPIO | DTS 节点 |
+|---|---|---|
+| LED_POWER | 50 | `green:power` (`&gpio3 2`) |
+| LED_PON | 49 | `green:pon` (`&gpio3 1`) |
+| LED_LOS | 27 | `red:los` (`&gpio1 11`) |
+| LED_WAN | 25 | `green:wan` (`&gpio1 9`) |
+| LED_25G_G | 47 | `green:25g` (`&gpio2 15`) |
+| LED_LAN2 | 48 | `green:lan2` (`&gpio3 0`) |
+| LAN_LED3 | 30 | `green:lan3` (`&gpio1 14`) |
+| LAN_LED4 | 26 | `green:lan4` (`&gpio1 10`) |
+| LED_PHONE1 | 29 | `green:phone` (`&gpio1 13`) |
+| LED_WLAN | 1 | `green:wlan` (`&gpio0 1`) |
+| LED_WPS_G | 14 | `green:wps` (`&gpio0 14`) |
+| LED_USB | 13 | `green:usb` (`&gpio0 13`) |
+
+- 极性：**低电平点亮**（`GPIO_ACTIVE_LOW`）
+- 原厂表中这些脚不是 LED：`21=SLIC_RST`、`24=BOB_POWER_CTRL`、`34=OP_TXPOWER_ON`、`16=PHY_RST`、`31=PON_BEN`、`43=KEY_RESTORE`、`42=WLAN_SW`、`0=WPS_SW`
+- 本板**没有 PCA9535**（`i2cdetect -y 2` 全空），DTS 里不要加扩展器节点
+- `txp-gpios = <&gpio2 2>` 与原厂冲突（gpio2.2 实际是 lan2 LED），已删除
+
+提取命令（原厂系统）：
+
+```bash
+grep current_board /proc/kallsyms      # 取地址，读 /proc/kcore 中对应段
+# ELF 头 → program header 找到 vaddr 对应的 file offset → dd if=/proc/kcore bs=4096 skip=<n> count=<m>
+```
+
+验证：ZWRT 启动后 `ls /sys/class/leds` 应出现上面 12 个节点，`green:power`、`green:wlan`、`red:los` 默认亮。

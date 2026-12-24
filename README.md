@@ -24,6 +24,7 @@
 - 修复 `lan5`（SMAC3 / hw port 4）：PHY 改为实际硬件 **ZX279051 @ MDIO0 PHY 0xd**，`phy-mode = "2500base-x"`；`&mdio1` 保持 `disabled`，消除 `_phy_start_aneg -22` / `_phy_state_machine` 告警
 - 首次持久化刷写需在 U-Boot 一次性设置：`setenv bootcmd 'mtd read kernel2 0x88000000 0 0x1000000; bootm 0x88000000#config-1'` + `saveenv`
 - 刷机文档更新：新增 sysupgrade 刷写步骤、免拆升级、回原厂步骤（`backup-full` + 原布局 initramfs），见 [G100L-17N5 刷机教程](docs/flash-g100l-17n5.md)
+- **LED 修复**：去掉误加的 PCA9535 节点，改用从原厂内核内存（`/proc/kcore`）提取的 `gpio-leds` 表：`LED_POWER=50`、`LED_PON=49`、`LED_LOS=27`、`LED_WAN=25`、`LED_25G_G=47`、`LED_LAN2=48`、`LAN_LED3=30`、`LAN_LED4=26`、`LED_PHONE1=29`、`LED_WLAN=1`、`LED_WPS_G=14`、`LED_USB=13`（低电平点亮）；同时删除与原厂冲突的 `txp-gpios = <&gpio2 2>`（gpio2.2 实际是 lan2 LED）
 
 ## 目录结构
 
