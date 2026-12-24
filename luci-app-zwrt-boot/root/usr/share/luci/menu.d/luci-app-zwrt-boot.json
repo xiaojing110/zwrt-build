@@ -1,0 +1,16 @@
+{
+	"admin/system/zwrt-boot": {
+		"title": "Boot Switch",
+		"order": 72,
+		"action": {
+			"type": "view",
+			"path": "system/zwrt-boot"
+		},
+		"depends": {
+			"acl": [ "luci-app-zwrt-boot" ],
+			"fs": {
+				"/usr/bin/zwrt-boot": "executable"
+			}
+		}
+	}
+}

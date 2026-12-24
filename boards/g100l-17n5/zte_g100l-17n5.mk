@@ -28,6 +28,7 @@ define Device/zte_g100l-17n5
   DEVICE_DTS := zx279133-zte-g100l-17n5
   KERNEL_SIZE := 16384k
   DEVICE_PACKAGES += \
+	uboot-envtools \
 	kmod-zte-zx279201 \
 	kmod-mt7996e \
 	kmod-mt7990-firmware \
@@ -37,6 +38,7 @@ define Device/zte_g100l-17n5
 	iwinfo \
 	zte-fttrd \
 	luci-app-zte-fttr \
+	luci-app-zwrt-boot \
 	$(ZTE_WIFI_MESH_PACKAGES)
   SUPPORTED_DEVICES := zte,g100l-17n5 zte,zxen-g100l-17n5
 endef

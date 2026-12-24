@@ -168,6 +168,15 @@ jobs:
           wlan_fw=zwrt/package/zte/zte-wlan-caldata/files
           cp -v boards/g100l-17n5/86_zte_wlan_caldata "$wlan_fw/86_zte_wlan_caldata"
           grep -q 'g100l-17n5-eeprom.bin' "$wlan_fw/86_zte_wlan_caldata"
+          # zwrt-boot：G100L-17N5 不拆机切换 U-Boot env（stock / zwrt）。
+          ub_dir=zwrt/target/linux/zte/zx279133/base-files/usr/bin
+          mkdir -p "$ub_dir"
+          cp -v boards/g100l-17n5/zwrt-boot "$ub_dir/zwrt-boot"
+          chmod +x "$ub_dir/zwrt-boot"
+          grep -q 'bootcmd -> stock' "$ub_dir/zwrt-boot"
+          # luci-app-zwrt-boot：LuCI 系统 → Boot Switch 按钮（切 stock / zwrt）。
+          cp -r -v luci-app-zwrt-boot zwrt/package/zte/luci-app-zwrt-boot
+          grep -q "luci.zwrt-boot" zwrt/package/zte/luci-app-zwrt-boot/root/usr/libexec/rpcd/luci.zwrt-boot
 
       # 默认后台 LAN IP 改为 10.0.0.1，避免与光猫常见的 192.168.1.1 冲突。
       - name: Set default LAN IP to 10.0.0.1
