@@ -159,6 +159,25 @@ jobs:
           echo "tag=zwrt-g7615-${DATE}-${SHA}" >> "$GITHUB_OUTPUT"
           echo "upstream=${UPSTREAM}" >> "$GITHUB_OUTPUT"
 
+      # 统一 fwupdate：自动更新读取 xiaojing110/zwrt-build releases
+      # （官方仓库默认仍是 cnjn/immortalwrt，且按文件名 rNNN 匹配，无法识别本仓库的 tag 版本）
+      - name: Patch fwupdate to xiaojing110/zwrt-build releases
+        run: |
+          set -euo pipefail
+          if [ -d "$GITHUB_WORKSPACE/files/fwupdate" ]; then
+            cp -v "$GITHUB_WORKSPACE/files/fwupdate/fwupdate.uc" \
+                  zwrt/package/utils/fwupdate/files/fwupdate.uc
+            cp -v "$GITHUB_WORKSPACE/files/fwupdate/fwupdate.config" \
+                  zwrt/package/utils/fwupdate/files/fwupdate.config
+            cp -v "$GITHUB_WORKSPACE/files/fwupdate/Makefile" \
+                  zwrt/package/utils/fwupdate/Makefile
+            cp -v "$GITHUB_WORKSPACE/files/fwupdate/fwupdate.js" \
+                  zwrt/package/utils/luci-app-fwupdate/htdocs/luci-static/resources/view/system/fwupdate.js
+            grep -q "xiaojing110/zwrt-build" zwrt/package/utils/fwupdate/files/fwupdate.uc
+          else
+            echo "files/fwupdate not present in config repo, skipping"
+          fi
+
       # 默认后台 LAN IP 改为 10.0.0.1，避免与光猫常见的 192.168.1.1 冲突。
       - name: Set default LAN IP to 10.0.0.1
         working-directory: zwrt
