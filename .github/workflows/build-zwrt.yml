@@ -234,7 +234,8 @@ jobs:
           # 防止 feeds 未成功注入时静默产出不带 PassWall 的固件
           grep -q '^CONFIG_TARGET_zte_zx279133_DEVICE_zte_zxslc-sr1010-max=y$' .config
           grep -q '^CONFIG_PACKAGE_luci-app-passwall=y$' .config
-          echo "Confirmed: zte_zxslc-sr1010-max + luci-app-passwall"
+          grep -q '^CONFIG_PACKAGE_luci-app-zte-oc=y$' .config
+          echo "Confirmed: zte_zxslc-sr1010-max + luci-app-passwall + luci-app-zte-oc"
 
       # ZWRT 的 packages feed 默认 Go 是 1.26.x 且 GOTOOLCHAIN=local，
       # 而新版 xray-core（26.11.9）与 sing-box 1.15 的 go.mod 已经要求
