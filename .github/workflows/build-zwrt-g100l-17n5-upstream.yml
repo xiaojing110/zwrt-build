@@ -188,7 +188,6 @@ jobs:
           cp -v boards/g100l-17n5/86_zte_wlan_caldata "$wlan_fw/86_zte_wlan_caldata"
           grep -q 'g100l-17n5-eeprom.bin' "$wlan_fw/86_zte_wlan_caldata"
 
-      # G100L-17N5 默认 DTS 缺 MT7993 WOE 配置，Wi-Fi 会退化为 linux-sw-only 软转发
       # （zx279133_wifi: woe_present=0 woe_enabled=0），EHT160 速率上不去。
       - name: Enable MT7993 WOE on G100L-17N5 DTS
         run: |
