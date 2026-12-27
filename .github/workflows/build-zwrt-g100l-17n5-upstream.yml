@@ -187,17 +187,6 @@ jobs:
           wlan_fw=zwrt/package/zte/zte-wlan-caldata/files
           cp -v boards/g100l-17n5/86_zte_wlan_caldata "$wlan_fw/86_zte_wlan_caldata"
           grep -q 'g100l-17n5-eeprom.bin' "$wlan_fw/86_zte_wlan_caldata"
-
-      # （zx279133_wifi: woe_present=0 woe_enabled=0），EHT160 速率上不去。
-      - name: Enable MT7993 WOE on G100L-17N5 DTS
-        run: |
-          set -euo pipefail
-          python3 "$GITHUB_WORKSPACE/scripts/enable_g100l_woe.py" \
-            zwrt/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g100l-17n5.dts
-          grep -q 'woe_ddr_reserved' zwrt/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g100l-17n5.dts
-          grep -q 'zte,woe-rx-connac3' zwrt/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g100l-17n5.dts
-          grep -q '&woe {' zwrt/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g100l-17n5.dts
-
       # 2.4G EHT40 不因 hostapd 的 OBSS 扫描被降成 20 MHz
       - name: Add G100L-17N5 2.4G noscan default
         run: |

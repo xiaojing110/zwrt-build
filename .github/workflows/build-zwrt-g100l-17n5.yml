@@ -172,17 +172,6 @@ jobs:
           ls -l "$dts_dir/zx279133-zte-g100l-17n5.dts" "$mk_dir/zte_g100l-17n5.mk"
           grep -q 'DEVICE_DTS := zx279133-zte-g100l-17n5' "$mk_dir/zte_g100l-17n5.mk"
           grep -q 'compatible = "zte,g100l-17n5"' "$dts_dir/zx279133-zte-g100l-17n5.dts"
-
-      # （zx279133_wifi: woe_present=0 woe_enabled=0），EHT160 速率上不去。
-      - name: Enable MT7993 WOE on G100L-17N5 DTS
-        run: |
-          set -euo pipefail
-          python3 "$GITHUB_WORKSPACE/scripts/enable_g100l_woe.py" \
-            zwrt/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g100l-17n5.dts
-          grep -q 'woe_ddr_reserved' zwrt/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g100l-17n5.dts
-          grep -q 'zte,woe-rx-connac3' zwrt/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g100l-17n5.dts
-          grep -q '&woe {' zwrt/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g100l-17n5.dts
-
       # 2.4G EHT40 不因 hostapd 的 OBSS 扫描被降成 20 MHz
       - name: Add G100L-17N5 2.4G noscan default
         run: |
