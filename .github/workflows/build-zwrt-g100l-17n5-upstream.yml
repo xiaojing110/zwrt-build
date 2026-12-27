@@ -188,6 +188,7 @@ jobs:
           cp -v boards/g100l-17n5/86_zte_wlan_caldata "$wlan_fw/86_zte_wlan_caldata"
           grep -q 'g100l-17n5-eeprom.bin' "$wlan_fw/86_zte_wlan_caldata"
       # 2.4G EHT40 不因 hostapd 的 OBSS 扫描被降成 20 MHz
+      # （zx279133_wifi: woe_present=0 woe_enabled=0），EHT160 速率上不去。
       - name: Add G100L-17N5 2.4G noscan default
         run: |
           set -euo pipefail
